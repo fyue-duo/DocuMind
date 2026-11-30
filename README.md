@@ -76,14 +76,18 @@ flowchart LR
   ING --> EMB[Embedding qwen3.7]
   EMB --> VDB[(Chroma)]
 
-  API --> RET[检索 top-k]
-  RET --> VDB
-  RET --> GEN[Prompt 组装]
+  API --> RET[向量召回 top-20]
+  RET --> VDB[(Chroma)]
+  API --> BM[BM25 召回 top-20]
+  VDB -.-> BM
+  RET --> RRF[加权 RRF]
+  BM --> RRF
+  RRF --> GEN[Prompt 组装]
   GEN --> LLM[DeepSeek v4.1]
   LLM -->|流式回答| FE
 
   API --> EVAL[评测脚本]
-  EVAL --> REPORT[Recall@5]
+  EVAL --> REPORT[Recall / MRR / 拒答 / judge]
 ```
 
 ## 项目难点
@@ -166,7 +170,7 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 | 对话模型 | `deepseek-v4.1-flash` |
 | Embedding | `qwen3.7-text-embedding`，1024 维 |
 
-> 说明：当前评测集基于示例文档构造，规模较小，主要用于验证链路和评测方法；后续会扩展到 50+ 条，并加入难例和答案正确率。
+> 说明：当前评测集基于示例文档构造，规模较小，主要用于验证链路和评测方法；后续会扩展到 50+ 条，并加入难例、跨段题和更多答案样本。
 >
 > hybrid 仍然有 1 条未命中（「存储 v2 的迁移顺序」），说明 BM25 只做轻微重排，不能解决所有语义型问题；下一步是 rerank。
 >
@@ -188,13 +192,19 @@ DocuMind/
       ingest.py       PDF / Markdown / TXT 解析
       embedder.py     Embedding 调用
       store.py        Chroma 封装
-      retriever.py    检索
+      retriever.py    向量检索
+      hybrid.py       BM25 + 加权 RRF
+      citations.py    引用编号与流式过滤
+      policy.py       拒答策略
+      judge.py        LLM judge
+      eval_metrics.py Recall / MRR
       prompt.py       Prompt 组装
       chat.py         大模型调用与流式输出
   scripts/
     ingest_docs.py    批量入库
     ask.py            命令行问答
-    evaluate.py       Recall@5 评测
+    evaluate.py       检索评测（Recall / MRR / 阈值）
+    evaluate_answers.py 答案评测（LLM judge / 引用）
     list_chunks.py    查看片段 ID
     build_eval.py     生成评测集
     test_api.py       测试百炼 API

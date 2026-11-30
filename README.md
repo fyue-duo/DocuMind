@@ -43,6 +43,7 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 - 上传 PDF / Markdown / TXT
 - 文本解析与切分（500 字 / 80 overlap）
 - Embedding + Chroma 向量检索
+- BM25 + 向量混合检索（加权 RRF，可切回纯向量）
 - top-k 检索 + 原文引用
 - top-1 距离阈值拒答（`REFUSAL_DISTANCE` 可配置）
 - SSE 流式回答
@@ -59,6 +60,7 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 | LLM | 阿里云百炼 `deepseek-v4.1-flash` |
 | Embedding | 阿里云百炼 `qwen3.7-text-embedding` |
 | 向量库 | Chroma（本地持久化，cosine） |
+| 检索 | 向量召回 + 自研 BM25（中文 bigram）+ 加权 RRF |
 | 前端 | 原生 HTML / JS、SSE、marked.js |
 | 测试 | pytest |
 
@@ -89,6 +91,8 @@ flowchart LR
 ### 1. 文档切分与检索质量
 
 按字符切分，`chunk_size=500`、`overlap=80`，保留页码和片段 ID。片段太小会丢上下文，太大又会引入噪声；这两组参数是反复调出来的。
+
+检索上做了 A/B：纯向量 MRR 0.643；加入 BM25（中文 bigram，加权 RRF，BM25 权重 0.05）后 MRR 0.713，Recall@5 保持 95%。权重再高会开始挤掉向量结果，所以只让 BM25 做轻微重排。
 
 ### 2. 引用与拒答
 
@@ -123,6 +127,7 @@ data: [DONE]
 
 ```bash
 python scripts/evaluate.py --json-out data/eval/report.json
+python scripts/evaluate.py --mode vector   # 纯向量基线
 ```
 
 答案质量用 `scripts/evaluate_answers.py`：先跑完整的检索 + 生成，再用 LLM judge 对照 `gold_answer` 打 1–5 分，同时检查引用编号是否存在、是否被资料支持。
@@ -147,22 +152,25 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 |---|---|
 | 文档片段数 | 115 |
 | 评测问题数 | 30（20 条答案 + 10 条负样本） |
+| 检索模式 | hybrid：BM25 + 向量（加权 RRF，BM25 权重 0.05） |
 | Recall@5（answerable） | **95%（19/20）** |
-| MRR（answerable） | 0.643 |
-| 答案平均分（LLM judge） | 4.60 / 5 |
-| 答案正确率 | 100% correct（20/20；judge 有波动，前一次 95%） |
+| MRR（answerable） | **0.713** |
+| 答案平均分（LLM judge） | 4.75 / 5 |
+| 答案正确率 | 95% correct，5% partial，0 incorrect |
 | 引用存在率 | 100% |
 | 引用编号有效率 | 100%（清理后；原始 1 处 `[0]` 已过滤） |
-| 引用被资料支持 | 100% |
-| 答案 top-1 距离 | 均值 0.324，最大 0.506 |
-| 负样本 top-1 距离 | 均值 0.482，最小 0.336 |
+| 引用被资料支持 | 95% |
+| 答案 top-1 距离 | 均值 0.332，最大 0.515 |
+| 负样本 top-1 距离 | 均值 0.483，最小 0.337 |
 | 拒答阈值 0.55 | 答案误拒 0%，负样本拒答 20% |
 | 对话模型 | `deepseek-v4.1-flash` |
 | Embedding | `qwen3.7-text-embedding`，1024 维 |
 
 > 说明：当前评测集基于示例文档构造，规模较小，主要用于验证链路和评测方法；后续会扩展到 50+ 条，并加入难例和答案正确率。
 >
-> 其中「存储 v2 的迁移顺序」这一条没有被 top-5 召回，说明单靠向量检索仍有提升空间；下一步会尝试 rerank 或混合检索。
+> hybrid 仍然有 1 条未命中（「存储 v2 的迁移顺序」），说明 BM25 只做轻微重排，不能解决所有语义型问题；下一步是 rerank。
+>
+> 检索/答案 A/B：纯向量是 Recall@5 95% / MRR 0.643 / 答案均分 4.65 / correct 100%；hybrid 是 95% / 0.713 / 4.75 / 95%。MRR 和均分提升，correct 少一条，20 条样本下差异不显著；默认 hybrid，`RETRIEVAL_MODE=vector` 可切回纯向量做回归。
 >
 > 阈值 0.55 是保守值：在 20 条答案上不误拒，但 10 条负样本里只有 2 条被拒。原因是负样本仍带有「红豆日记」实体，向量距离天然较近；单靠阈值不够，后续需要 rerank 或 LLM 判定补足。
 >
@@ -234,6 +242,7 @@ DASHSCOPE_API_KEY=sk-xxxx
 DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 CHAT_MODEL=deepseek-v4.1-flash
 EMBED_MODEL=qwen3.7-text-embedding
+RETRIEVAL_MODE=hybrid
 REFUSAL_DISTANCE=0.55
 ```
 
@@ -291,8 +300,8 @@ docker compose up --build
 - [x] 评测指标扩展为 Recall@5 / MRR / top-1 距离分布
 - [x] 答案正确率 / 引用准确率评测（LLM judge）
 - [x] 引用编号白名单 + 流式过滤（清理 `[0]` 等越界引用）
+- [x] 混合检索（向量 + BM25，加权 RRF）
 - [ ] rerank（bge / gte-rerank）
-- [ ] 混合检索（向量 + BM25）
 - [ ] 扩展到 50+ 条评测问题
 - [ ] 文档管理页面（删除按钮）
 - [ ] 部署到公网

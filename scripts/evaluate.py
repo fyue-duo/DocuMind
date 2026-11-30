@@ -18,8 +18,9 @@ sys.path.insert(0, str(ROOT))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from app.config import REFUSAL_DISTANCE  # noqa: E402
+from app.config import REFUSAL_DISTANCE, RETRIEVAL_MODE  # noqa: E402
 from app.rag.eval_metrics import recall_at_k, reciprocal_rank  # noqa: E402
+from app.rag.hybrid import hybrid_retrieve  # noqa: E402
 from app.rag.retriever import retrieve  # noqa: E402
 
 DEFAULT_FILE = ROOT / "data/eval/questions.jsonl"
@@ -53,11 +54,14 @@ def distance_stats(values):
     }
 
 
-def evaluate(rows, k: int):
+def evaluate(rows, k: int, mode: str = "vector"):
     results = []
 
     for row in rows:
-        contexts = retrieve(row["question"], top_k=k)
+        if mode == "hybrid":
+            contexts = hybrid_retrieve(row["question"], top_k=k)
+        else:
+            contexts = retrieve(row["question"], top_k=k)
         retrieved_ids = [context["id"] for context in contexts]
         distance = contexts[0]["distance"] if contexts else None
         gold = row.get("gold_chunk_ids", [])
@@ -153,7 +157,7 @@ def format_percent(value):
     return "-" if value is None else f"{value:.1%}"
 
 
-def print_report(path, k, report, thresholds):
+def print_report(path, k, report, thresholds, mode):
     answerable = report["answerable"]
     unanswerable = report["unanswerable"]
 
@@ -164,7 +168,7 @@ def print_report(path, k, report, thresholds):
     )
     print()
 
-    print(f"== 检索（answerable, k={k}）==")
+    print(f"== 检索（answerable, k={k}, mode={mode}）==")
     print(f"Recall@{k}：{report['recall']:.2%} ({report['hits']}/{len(answerable)})")
     print(f"MRR：{report['mrr']:.3f}")
 
@@ -204,6 +208,11 @@ def main():
     parser.add_argument("--file", type=Path, default=DEFAULT_FILE)
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--mode",
+        choices=["vector", "hybrid"],
+        default=RETRIEVAL_MODE,
+    )
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -211,14 +220,18 @@ def main():
     if args.limit:
         rows = rows[: args.limit]
 
-    report = evaluate(rows, args.k)
+    report = evaluate(rows, args.k, args.mode)
     thresholds = sweep(report, DEFAULT_THRESHOLDS)
 
-    print_report(args.file, args.k, report, thresholds)
+    print_report(args.file, args.k, report, thresholds, args.mode)
 
     if args.json_out:
         payload = {
-            "config": {"k": args.k, "refusal_distance": REFUSAL_DISTANCE},
+            "config": {
+                "k": args.k,
+                "mode": args.mode,
+                "refusal_distance": REFUSAL_DISTANCE,
+            },
             "dataset": {
                 "file": str(args.file),
                 "total": len(rows),

@@ -39,6 +39,11 @@ def get_source_ids(source: str):
     return result.get("ids", [])
 
 
+def get_all():
+    """返回全部片段，供 BM25 建索引。"""
+    return _collection.get(include=["documents", "metadatas"])
+
+
 def delete_ids(ids):
     if ids:
         _collection.delete(ids=ids)

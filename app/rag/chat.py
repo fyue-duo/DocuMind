@@ -3,9 +3,10 @@ from functools import lru_cache
 from openai import OpenAI
 
 from app.config import (
+    CHAT_MODEL,
     DASHSCOPE_API_KEY,
     DASHSCOPE_BASE_URL,
-    CHAT_MODEL,
+    TEMPERATURE,
 )
 from app.rag.prompt import build_messages
 
@@ -28,6 +29,7 @@ def answer(question: str, contexts, stream: bool = True):
         resp = _client().chat.completions.create(
             model=CHAT_MODEL,
             messages=messages,
+            temperature=TEMPERATURE,
         )
         return resp.choices[0].message.content
 
@@ -39,6 +41,7 @@ def _stream(messages):
         model=CHAT_MODEL,
         messages=messages,
         stream=True,
+        temperature=TEMPERATURE,
     )
 
     for chunk in resp:

@@ -1,7 +1,14 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main
 from app.rag.policy import REFUSAL_MESSAGE
+
+
+@pytest.fixture(autouse=True)
+def force_vector_mode(monkeypatch):
+    # 这组测试只验证拒答和引用过滤，不依赖 hybrid 检索
+    monkeypatch.setattr(main, "RETRIEVAL_MODE", "vector")
 
 
 def context(distance):

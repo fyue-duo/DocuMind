@@ -8,8 +8,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.config import REFUSAL_DISTANCE
-from app.rag import store
+from app.config import REFUSAL_DISTANCE, RETRIEVAL_MODE
+from app.rag import hybrid, store
 from app.rag.chat import answer
 from app.rag.citations import CitationStreamFilter, assign_citations
 from app.rag.embedder import embed_texts
@@ -92,6 +92,7 @@ def upload_document(file: UploadFile = File(...)):
         new_ids = set(ids)
         stale_ids = [old_id for old_id in old_ids if old_id not in new_ids]
         store.delete_ids(stale_ids)
+        hybrid.reset_index()
     finally:
         if tmp_path.exists():
             try:
@@ -113,6 +114,7 @@ def delete_document(filename: str):
 
     path.unlink()
     store.delete_source(filename)
+    hybrid.reset_index()
     return {"deleted": filename}
 
 
@@ -124,7 +126,11 @@ def chat(req: ChatRequest):
     if len(question) > MAX_QUESTION_CHARS:
         raise HTTPException(400, f"问题不能超过 {MAX_QUESTION_CHARS} 字")
 
-    contexts = retrieve(question, top_k=5)
+    if RETRIEVAL_MODE == "hybrid":
+        contexts = hybrid.hybrid_retrieve(question, top_k=5)
+    else:
+        contexts = retrieve(question, top_k=5)
+
     refused = should_refuse(contexts, REFUSAL_DISTANCE)
 
     if refused:

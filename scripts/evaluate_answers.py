@@ -17,8 +17,9 @@ sys.path.insert(0, str(ROOT))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from app.config import REFUSAL_DISTANCE  # noqa: E402
+from app.config import REFUSAL_DISTANCE, RETRIEVAL_MODE  # noqa: E402
 from app.rag.chat import answer  # noqa: E402
+from app.rag.hybrid import hybrid_retrieve  # noqa: E402
 from app.rag.citations import (  # noqa: E402
     assign_citations,
     extract_citation_ids,
@@ -44,9 +45,12 @@ def load_answerable(path: Path):
     ]
 
 
-def evaluate_one(row, k: int, use_judge: bool):
+def evaluate_one(row, k: int, use_judge: bool, mode: str = "vector"):
     question = row["question"]
-    contexts = retrieve(question, top_k=k)
+    if mode == "hybrid":
+        contexts = hybrid_retrieve(question, top_k=k)
+    else:
+        contexts = retrieve(question, top_k=k)
 
     if should_refuse(contexts, REFUSAL_DISTANCE):
         return {
@@ -156,8 +160,8 @@ def summarize(results, use_judge):
     }
 
 
-def print_summary(summary, results, use_judge):
-    print("== 答案评测 ==")
+def print_summary(summary, results, use_judge, mode):
+    print(f"== 答案评测（mode={mode}）==")
     print(
         f"总数 {summary['total']}，回答 {summary['answered']}，"
         f"拒答 {summary['refused']}，错误 {summary['errors']}"
@@ -211,6 +215,11 @@ def main():
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--no-judge", action="store_true")
+    parser.add_argument(
+        "--mode",
+        choices=["vector", "hybrid"],
+        default=RETRIEVAL_MODE,
+    )
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -221,7 +230,9 @@ def main():
     results = []
     for row in rows:
         try:
-            results.append(evaluate_one(row, args.k, not args.no_judge))
+            results.append(
+                evaluate_one(row, args.k, not args.no_judge, args.mode)
+            )
         except Exception as exc:  # 单条失败不影响整批
             results.append({
                 "question": row["question"],
@@ -229,12 +240,13 @@ def main():
             })
 
     summary = summarize(results, not args.no_judge)
-    print_summary(summary, results, not args.no_judge)
+    print_summary(summary, results, not args.no_judge, args.mode)
 
     if args.json_out:
         payload = {
             "config": {
                 "k": args.k,
+                "mode": args.mode,
                 "refusal_distance": REFUSAL_DISTANCE,
                 "judge": not args.no_judge,
             },

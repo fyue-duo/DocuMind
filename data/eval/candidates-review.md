@@ -1,6 +1,6 @@
 # 候选评测题（待确认）
 
-共 16 条 answerable 候选问题。当前 hybrid 检索的 top-5 全部命中至少一个 gold chunk；确认后可以合并进 `questions.jsonl`。
+共 20 条 answerable 候选问题。合并后评测集共 50 条（40 条答案 + 10 条负样本）。
 
 > 每条都附了证据片段，重点确认：标准答案有没有说错、gold chunk 是不是真正回答问题的片段。
 
@@ -156,3 +156,40 @@
 
 - `redbean-guide.md#p1#c42`（redbean-guide.md 第 1 页）：oast({       title: '已保存到 ' + saveDate,       icon: 'success'     });      setTimeout(() => {       // 保存成功后重置表单，避免返回时残留上一篇内容       this.resetForm();        wx.navigateBack({         delta: 1,         fail: () => {      …
 - `redbean-guide.md#p1#c43`（redbean-guide.md 第 1 页）：,       mood: '',       weather: '',       tags: [],       tagInput: '',       images: [],       isPrivate: true,       isPinned: false,       isEdit: false,       diaryDate: formatDate(new Date())     });   }, ```  **要能…
+
+## 17. 存储 v2 的迁移完成标记 key 叫什么？
+
+- **gold_chunk_ids**：`redbean-guide.md#p1#c87`
+- **标准答案**：迁移完成标记的 key 叫 DIARY_MIGRATION_V2，迁移成功后写入，用来判断是否还需要迁移。
+
+证据片段：
+
+- `redbean-guide.md#p1#c87`（redbean-guide.md 第 1 页）：ices/DiaryService.js)、[services/StorageService.js](https://github.com/fyue-duo/ReaBeanDiary/services/StorageService.js)  **为什么改？**  v1 把所有日记塞进 `DIARY_DATABASE` 一个 key。微信单个 key 上限 **1MB**；5000 字正文约 15KB，约 60 篇长文就会写失败，用户会看…
+
+## 18. 迁移成功后旧的 DIARY_DATABASE 怎么处理？
+
+- **gold_chunk_ids**：`redbean-guide.md#p1#c92`
+- **标准答案**：迁移成功后删除旧 DIARY_DATABASE key；顺序是先写 item、索引和完成标记，再删旧 key，避免失败时丢数据。
+
+证据片段：
+
+- `redbean-guide.md#p1#c92`（redbean-guide.md 第 1 页）：legacy.settings) || { ...DEFAULT_SETTINGS }   };    if (!StorageService.saveIndex(index)) {     // 索引写失败时保留旧数据，下次启动重试     return;   }    StorageService.setMigrationFlag();   StorageService.removeLegacyDatabase();   migra…
+
+## 19. getAll 的缓存什么时候失效？
+
+- **gold_chunk_ids**：`redbean-guide.md#p1#c92`、`redbean-guide.md#p1#c95`
+- **标准答案**：getAll 会把结果缓存在内存里；任何写操作（创建、更新、删除、导入、迁移）后调用 invalidateCache()，下次读取重新读索引。
+
+证据片段：
+
+- `redbean-guide.md#p1#c92`（redbean-guide.md 第 1 页）：legacy.settings) || { ...DEFAULT_SETTINGS }   };    if (!StorageService.saveIndex(index)) {     // 索引写失败时保留旧数据，下次启动重试     return;   }    StorageService.setMigrationFlag();   StorageService.removeLegacyDatabase();   migra…
+- `redbean-guide.md#p1#c95`（redbean-guide.md 第 1 页）：.add(diary.id);     added++;   });    if (added > 0 && !writeIndex(index)) {     failed += added;     added = 0;   }    if (added > 0) {     invalidateCache();   }    return { added, failed }; } ```  **要能说：**  - 迁移顺序：**写…
+
+## 20. AI 云函数的错误分层包括哪些情况？
+
+- **gold_chunk_ids**：`redbean-guide.md#p1#c72`
+- **标准答案**：云函数把错误分层：缺 key、空输入、超长、上游非 2xx、JSON 解析失败、未知异常，统一返回 { success: false, error }。
+
+证据片段：
+
+- `redbean-guide.md#p1#c72`（redbean-guide.md 第 1 页）：SON，并设置 `response_format: { type: 'json_object' }`；返回后再 `JSON.parse`，parse 失败有兜底。 5. **错误分层**：缺 key / 空输入 / 超长 / 上游非 2xx / 解析失败 / 未知异常，全部返回 `{ success: false, error }`。 6. **模型名可配置**：默认 `deepseek-chat`，可用 `DEEPSEEK_MODEL…

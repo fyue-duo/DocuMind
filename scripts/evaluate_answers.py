@@ -19,7 +19,11 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from app.config import REFUSAL_DISTANCE  # noqa: E402
 from app.rag.chat import answer  # noqa: E402
-from app.rag.citations import assign_citations, extract_citation_ids  # noqa: E402
+from app.rag.citations import (  # noqa: E402
+    assign_citations,
+    extract_citation_ids,
+    sanitize_citations,
+)
 from app.rag.judge import judge_answer  # noqa: E402
 from app.rag.policy import REFUSAL_MESSAGE, should_refuse  # noqa: E402
 from app.rag.retriever import retrieve  # noqa: E402
@@ -60,8 +64,14 @@ def evaluate_one(row, k: int, use_judge: bool):
 
     contexts, sources = assign_citations(contexts)
     answer_text = answer(question, contexts, stream=False) or ""
-    citations = extract_citation_ids(answer_text)
     valid_ids = {source["index"] for source in sources}
+
+    raw_citations = extract_citation_ids(answer_text)
+    raw_invalid = sorted(set(raw_citations) - valid_ids)
+
+    # 记录原始越界引用后清掉，保证最终输出只带真实来源编号
+    answer_text = sanitize_citations(answer_text, valid_ids)
+    citations = extract_citation_ids(answer_text)
     invalid = sorted(set(citations) - valid_ids)
 
     result = {
@@ -69,6 +79,8 @@ def evaluate_one(row, k: int, use_judge: bool):
         "refused": False,
         "answer": answer_text,
         "citations": citations,
+        "raw_citations": raw_citations,
+        "raw_invalid_citations": raw_invalid,
         "invalid_citations": invalid,
         "has_citation": bool(citations),
         "score": None,
@@ -130,6 +142,10 @@ def summarize(results, use_judge):
             ),
             len(answered),
         ),
+        "raw_invalid_count": sum(
+            len(item.get("raw_invalid_citations", []))
+            for item in answered
+        ),
         "citation_supported_rate": (
             rate(
                 sum(bool(item["citation_supported"]) for item in judged),
@@ -155,7 +171,9 @@ def print_summary(summary, results, use_judge):
             f"incorrect {summary['incorrect_rate']:.1%}"
         )
     print(f"回答包含引用：{summary['citation_presence_rate']:.1%}")
-    print(f"引用编号有效：{summary['citation_validity_rate']:.1%}")
+    print(f"引用编号有效（清理后）：{summary['citation_validity_rate']:.1%}")
+    if summary["raw_invalid_count"]:
+        print(f"原始回答越界引用：{summary['raw_invalid_count']} 处（已清理）")
     if summary["citation_supported_rate"] is not None:
         print(f"引用被资料支持：{summary['citation_supported_rate']:.1%}")
     print()
@@ -175,9 +193,13 @@ def print_summary(summary, results, use_judge):
             f" invalid={item['invalid_citations']}"
             if item["invalid_citations"] else ""
         )
+        raw_invalid = (
+            f" raw_invalid={item['raw_invalid_citations']}"
+            if item.get("raw_invalid_citations") else ""
+        )
         print(
             f"[{score} {item['verdict']}] {item['question']}"
-            f"  citations={item['citations']}{invalid}"
+            f"  citations={item['citations']}{invalid}{raw_invalid}"
         )
         if item.get("reason"):
             print(f"        {item['reason']}")

@@ -36,6 +36,24 @@ def test_refuses_without_calling_llm(monkeypatch):
     assert called["answer"] is False
 
 
+def test_streaming_removes_unknown_citation(monkeypatch):
+    monkeypatch.setattr(
+        main, "retrieve", lambda question, top_k=5: context(0.2)
+    )
+    monkeypatch.setattr(
+        main,
+        "answer",
+        lambda *args, **kwargs: iter(["见 [", "0", "]，和 [", "1", "]"]),
+    )
+
+    client = TestClient(main.app)
+    res = client.post("/api/chat", json={"question": "问题"})
+
+    assert res.status_code == 200
+    assert "[0]" not in res.text
+    assert "[1]" in res.text
+
+
 def test_answers_and_returns_sources_below_threshold(monkeypatch):
     monkeypatch.setattr(
         main, "retrieve", lambda question, top_k=5: context(0.2)

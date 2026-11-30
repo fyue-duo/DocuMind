@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from app.config import REFUSAL_DISTANCE
 from app.rag import store
 from app.rag.chat import answer
-from app.rag.citations import assign_citations
+from app.rag.citations import CitationStreamFilter, assign_citations
 from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
 from app.rag.policy import REFUSAL_MESSAGE, should_refuse
@@ -141,8 +141,18 @@ def chat(req: ChatRequest):
             yield "data: [DONE]\n\n"
             return
 
+        citation_filter = CitationStreamFilter(
+            {source["index"] for source in sources}
+        )
+
         for token in answer(question, contexts, stream=True):
-            yield f"data: {json.dumps({'type': 'token', 'content': token}, ensure_ascii=False)}\n\n"
+            cleaned = citation_filter.feed(token)
+            if cleaned:
+                yield f"data: {json.dumps({'type': 'token', 'content': cleaned}, ensure_ascii=False)}\n\n"
+
+        tail = citation_filter.flush()
+        if tail:
+            yield f"data: {json.dumps({'type': 'token', 'content': tail}, ensure_ascii=False)}\n\n"
 
         yield "data: [DONE]\n\n"
 

@@ -53,11 +53,23 @@ for question, keyword in pairs:
         rows.append({
             "question": question,
             "gold_chunk_ids": [matched],
+            "type": "answerable",
         })
     else:
         missing.append((question, keyword))
 
 output = ROOT / "data/eval/questions.jsonl"
+
+# 保留手工维护的负样本，避免重跑脚本时把它们冲掉
+if output.exists():
+    existing = [
+        json.loads(line)
+        for line in output.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    negatives = [row for row in existing if row.get("type") == "unanswerable"]
+    rows.extend(negatives)
+
 output.write_text(
     "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",
     encoding="utf-8",

@@ -44,9 +44,10 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 - 文本解析与切分（500 字 / 80 overlap）
 - Embedding + Chroma 向量检索
 - top-k 检索 + 原文引用
+- top-1 距离阈值拒答（`REFUSAL_DISTANCE` 可配置）
 - SSE 流式回答
 - 文档列表与删除
-- 20 条评测集 + Recall@5 脚本
+- 30 条评测集（20 条答案 + 10 条负样本）+ Recall@5 / MRR / 阈值扫描
 - `.env` 配置模型和 API Key
 
 ## 技术栈
@@ -92,6 +93,8 @@ flowchart LR
 
 Prompt 明确要求「只根据资料回答」「资料里没有就说没有找到」，并在回答末尾列出引用来源。这样可以减少幻觉，也方便用户核对。
 
+在 Prompt 之外再加一层工程兜底：检索 top-1 的 cosine 距离超过 `REFUSAL_DISTANCE`（默认 0.55）时直接返回固定拒答话术，不调用大模型。阈值不是拍脑袋定的，用评测脚本扫描 0.35–0.70，在「答案误拒率」和「负样本拒答率」之间取平衡。
+
 ### 3. 流式输出
 
 后端用 `StreamingResponse` 返回 SSE：
@@ -108,10 +111,15 @@ data: [DONE]
 
 ### 4. 评测
 
-`data/eval/questions.jsonl` 里每条问题带 `gold_chunk_ids`，脚本计算 Recall@5：
+`data/eval/questions.jsonl` 里每条问题带 `gold_chunk_ids`，负样本带 `"type": "unanswerable"`。脚本同时输出：
 
-```text
-Recall@5 = 检索结果中包含正确片段的次数 / 总问题数
+- Recall@5：检索结果中包含正确片段的次数 / 总问题数
+- MRR：第一个正确片段排名的倒数，取平均
+- answerable / unanswerable 的 top-1 距离分布
+- 0.35–0.70 的拒答阈值扫描：答案误拒率、负样本拒答率、selective recall
+
+```bash
+python scripts/evaluate.py --json-out data/eval/report.json
 ```
 
 没有评测的 RAG 项目，面试官很难判断效果；这是这个项目最重要的部分。
@@ -129,14 +137,20 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 | 指标 | 结果 |
 |---|---|
 | 文档片段数 | 115 |
-| 评测问题数 | 20 |
-| Recall@5 | **95%（19/20）** |
+| 评测问题数 | 30（20 条答案 + 10 条负样本） |
+| Recall@5（answerable） | **95%（19/20）** |
+| MRR（answerable） | 0.643 |
+| 答案 top-1 距离 | 均值 0.324，最大 0.506 |
+| 负样本 top-1 距离 | 均值 0.482，最小 0.336 |
+| 拒答阈值 0.55 | 答案误拒 0%，负样本拒答 20% |
 | 对话模型 | `deepseek-v4.1-flash` |
 | Embedding | `qwen3.7-text-embedding`，1024 维 |
 
 > 说明：当前评测集基于示例文档构造，规模较小，主要用于验证链路和评测方法；后续会扩展到 50+ 条，并加入难例和答案正确率。
 >
 > 其中「存储 v2 的迁移顺序」这一条没有被 top-5 召回，说明单靠向量检索仍有提升空间；下一步会尝试 rerank 或混合检索。
+>
+> 阈值 0.55 是保守值：在 20 条答案上不误拒，但 10 条负样本里只有 2 条被拒。原因是负样本仍带有「红豆日记」实体，向量距离天然较近；单靠阈值不够，后续需要 rerank 或 LLM 判定补足。
 
 ## 目录结构
 
@@ -204,6 +218,7 @@ DASHSCOPE_API_KEY=sk-xxxx
 DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 CHAT_MODEL=deepseek-v4.1-flash
 EMBED_MODEL=qwen3.7-text-embedding
+REFUSAL_DISTANCE=0.55
 ```
 
 > 模型 ID 以百炼控制台为准；如果账号里没有这两个模型，换成控制台里可用的 DeepSeek / Qwen 模型。
@@ -256,6 +271,8 @@ docker compose up --build
 
 ## Roadmap
 
+- [x] 检索分数阈值拒答（默认 0.55，附阈值扫描）
+- [x] 评测指标扩展为 Recall@5 / MRR / top-1 距离分布
 - [ ] rerank（bge / gte-rerank）
 - [ ] 混合检索（向量 + BM25）
 - [ ] 扩展到 50+ 条评测问题

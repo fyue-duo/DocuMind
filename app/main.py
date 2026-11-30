@@ -8,11 +8,13 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app.config import REFUSAL_DISTANCE
 from app.rag import store
 from app.rag.chat import answer
 from app.rag.citations import assign_citations
 from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
+from app.rag.policy import REFUSAL_MESSAGE, should_refuse
 from app.rag.retriever import retrieve
 
 app = FastAPI(title="DocuMind")
@@ -123,10 +125,21 @@ def chat(req: ChatRequest):
         raise HTTPException(400, f"问题不能超过 {MAX_QUESTION_CHARS} 字")
 
     contexts = retrieve(question, top_k=5)
-    contexts, sources = assign_citations(contexts)
+    refused = should_refuse(contexts, REFUSAL_DISTANCE)
+
+    if refused:
+        contexts, sources = [], []
+    else:
+        contexts, sources = assign_citations(contexts)
 
     def event_stream():
-        yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
+        if sources:
+            yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
+
+        if refused:
+            yield f"data: {json.dumps({'type': 'token', 'content': REFUSAL_MESSAGE}, ensure_ascii=False)}\n\n"
+            yield "data: [DONE]\n\n"
+            return
 
         for token in answer(question, contexts, stream=True):
             yield f"data: {json.dumps({'type': 'token', 'content': token}, ensure_ascii=False)}\n\n"

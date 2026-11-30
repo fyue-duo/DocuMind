@@ -18,3 +18,13 @@
 {"question": "备份导入的字段白名单是什么意思？", "gold_chunk_ids": ["redbean-guide.md#p1#c81"]}
 {"question": "存储 v2 迁移过程中索引写失败会怎样？", "gold_chunk_ids": ["redbean-guide.md#p1#c92"]}
 {"question": "AI 云函数如何防止角色注入？", "gold_chunk_ids": ["redbean-guide.md#p1#c71"]}
+{"question": "红豆日记的付费订阅价格是多少？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及付费"}
+{"question": "红豆日记支持导出为 PDF 吗？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档只提到 JSON 备份"}
+{"question": "微信小程序的审核流程需要多久？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及审核"}
+{"question": "React 的 useEffect 怎么用？", "gold_chunk_ids": [], "type": "unanswerable", "note": "与项目无关的技术问题"}
+{"question": "DocuMind 使用哪个向量数据库？", "gold_chunk_ids": [], "type": "unanswerable", "note": "当前文档没有介绍 DocuMind"}
+{"question": "红豆日记的 App Store 评分是多少？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及上架和评分"}
+{"question": "如何用 Python 读取 Excel 文件？", "gold_chunk_ids": [], "type": "unanswerable", "note": "与项目无关的技术问题"}
+{"question": "微信支付如何接入？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及支付"}
+{"question": "红豆日记的服务器部署在哪个区域？", "gold_chunk_ids": [], "type": "unanswerable", "note": "项目是本地存储，没有业务服务器"}
+{"question": "小程序的包体积上限是多少？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及包体积"}

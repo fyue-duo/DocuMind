@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from openai import OpenAI
 
 from app.config import (
@@ -7,23 +9,29 @@ from app.config import (
 )
 from app.rag.prompt import build_messages
 
-client = OpenAI(
-    api_key=DASHSCOPE_API_KEY,
-    base_url=DASHSCOPE_BASE_URL,
-)
+
+@lru_cache(maxsize=1)
+def _client() -> OpenAI:
+    """延迟创建客户端，保证没有 Key 时模块仍可导入。"""
+    if not DASHSCOPE_API_KEY:
+        raise RuntimeError("DASHSCOPE_API_KEY 未配置")
+    return OpenAI(
+        api_key=DASHSCOPE_API_KEY,
+        base_url=DASHSCOPE_BASE_URL,
+    )
 
 
 def answer(question: str, contexts, stream: bool = True):
     messages = build_messages(question, contexts)
 
     if not stream:
-        resp = client.chat.completions.create(
+        resp = _client().chat.completions.create(
             model=CHAT_MODEL,
             messages=messages,
         )
         return resp.choices[0].message.content
 
-    resp = client.chat.completions.create(
+    resp = _client().chat.completions.create(
         model=CHAT_MODEL,
         messages=messages,
         stream=True,

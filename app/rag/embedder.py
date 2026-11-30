@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from openai import OpenAI
 
 from app.config import (
@@ -6,10 +8,16 @@ from app.config import (
     EMBED_MODEL,
 )
 
-client = OpenAI(
-    api_key=DASHSCOPE_API_KEY,
-    base_url=DASHSCOPE_BASE_URL,
-)
+
+@lru_cache(maxsize=1)
+def _client() -> OpenAI:
+    """延迟创建客户端，保证没有 Key 时模块仍可导入。"""
+    if not DASHSCOPE_API_KEY:
+        raise RuntimeError("DASHSCOPE_API_KEY 未配置")
+    return OpenAI(
+        api_key=DASHSCOPE_API_KEY,
+        base_url=DASHSCOPE_BASE_URL,
+    )
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
@@ -21,7 +29,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
     for i in range(0, len(texts), 10):
         batch = texts[i:i + 10]
-        resp = client.embeddings.create(
+        resp = _client().embeddings.create(
             model=EMBED_MODEL,
             input=batch,
         )

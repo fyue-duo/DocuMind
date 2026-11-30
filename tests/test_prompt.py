@@ -18,3 +18,19 @@ def test_prompt_contains_question_and_source():
     assert "DocuMind 支持哪些格式？" in messages[1]["content"]
     assert "demo.md" in messages[1]["content"]
     assert "第 2 页" in messages[1]["content"]
+
+
+def test_prompt_uses_assigned_citation_index():
+    messages = build_messages(
+        "问题",
+        [
+            {
+                "source": "demo.md",
+                "page": 2,
+                "text": "内容",
+                "cite_id": 7,
+            }
+        ],
+    )
+
+    assert "[7] 来源：demo.md 第 2 页" in messages[1]["content"]

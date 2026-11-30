@@ -1,5 +1,5 @@
 import json
-import shutil
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from app.rag import store
 from app.rag.chat import answer
+from app.rag.citations import assign_citations
 from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
 from app.rag.retriever import retrieve
@@ -25,6 +26,9 @@ app.add_middleware(
 
 DOCS_DIR = Path("data/docs")
 DOCS_DIR.mkdir(parents=True, exist_ok=True)
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_QUESTION_CHARS = 2000
 
 
 class ChatRequest(BaseModel):
@@ -50,29 +54,57 @@ def list_documents():
 
 
 @app.post("/api/documents")
-async def upload_document(file: UploadFile = File(...)):
+def upload_document(file: UploadFile = File(...)):
     filename = Path(file.filename or "").name
     suffix = Path(filename).suffix.lower()
 
+    if not filename or Path(filename).name != filename:
+        raise HTTPException(400, "文件名不合法")
     if suffix not in (".pdf", ".md", ".txt"):
         raise HTTPException(400, "只支持 PDF / Markdown / TXT")
 
-    path = DOCS_DIR / filename
-    with path.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
+    final_path = DOCS_DIR / filename
+    tmp_path = DOCS_DIR / f".upload-{uuid.uuid4().hex}{suffix}"
 
-    store.delete_source(filename)
-    ids, texts, metas = build_chunks(path)
+    try:
+        size = 0
+        with tmp_path.open("wb") as f:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, "文件不能超过 20MB")
+                f.write(chunk)
 
-    if texts:
+        # 先解析、切分、embedding，全部成功后再动向量库；
+        # 中途失败时旧索引保持不变。
+        ids, texts, metas = build_chunks(tmp_path, source=filename)
+        if not texts:
+            raise HTTPException(400, "没有从文档中解析到文本")
+
         embeddings = embed_texts(texts)
-        store.add_chunks(ids, texts, embeddings, metas)
+        old_ids = store.get_source_ids(filename)
+
+        tmp_path.replace(final_path)
+        store.upsert_chunks(ids, texts, embeddings, metas)
+
+        new_ids = set(ids)
+        stale_ids = [old_id for old_id in old_ids if old_id not in new_ids]
+        store.delete_ids(stale_ids)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
     return {"filename": filename, "chunks": len(texts)}
 
 
 @app.delete("/api/documents/{filename}")
 def delete_document(filename: str):
+    if Path(filename).name != filename:
+        raise HTTPException(400, "文件名不合法")
+
     path = DOCS_DIR / filename
     if not path.exists():
         raise HTTPException(404, "文件不存在")
@@ -87,23 +119,13 @@ def chat(req: ChatRequest):
     question = req.question.strip()
     if not question:
         raise HTTPException(400, "问题不能为空")
+    if len(question) > MAX_QUESTION_CHARS:
+        raise HTTPException(400, f"问题不能超过 {MAX_QUESTION_CHARS} 字")
 
     contexts = retrieve(question, top_k=5)
+    contexts, sources = assign_citations(contexts)
 
     def event_stream():
-        sources = []
-        seen = set()
-
-        for context in contexts:
-            key = (context["source"], context["page"])
-            if key in seen:
-                continue
-            seen.add(key)
-            sources.append({
-                "source": context["source"],
-                "page": context["page"],
-            })
-
         yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
 
         for token in answer(question, contexts, stream=True):

@@ -134,7 +134,7 @@
             const event = JSON.parse(payload);
             if (event.type === 'sources') {
               sourcesEl.textContent = '引用：' + event.sources
-                .map((s, i) => `[${i + 1}] ${s.source} 第 ${s.page} 页`)
+                .map((s, i) => `[${s.index ?? i + 1}] ${s.source} 第 ${s.page} 页`)
                 .join('  ');
             }
             if (event.type === 'token') {

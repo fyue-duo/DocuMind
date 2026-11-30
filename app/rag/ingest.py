@@ -11,11 +11,11 @@ def parse_file(path: Path):
 
     if suffix == ".pdf":
         pages = []
-        doc = pymupdf.open(path)
-        for i, page in enumerate(doc, start=1):
-            text = page.get_text("text")
-            if text.strip():
-                pages.append((i, text))
+        with pymupdf.open(path) as doc:
+            for i, page in enumerate(doc, start=1):
+                text = page.get_text("text")
+                if text.strip():
+                    pages.append((i, text))
         return pages
 
     if suffix in (".md", ".txt"):
@@ -24,8 +24,8 @@ def parse_file(path: Path):
     return []
 
 
-def build_chunks(path: Path):
-    source = path.name
+def build_chunks(path: Path, source: str | None = None):
+    source = source or path.name
     ids, texts, metas = [], [], []
 
     for page_no, page_text in parse_file(path):

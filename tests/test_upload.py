@@ -1,0 +1,80 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+
+
+@pytest.fixture
+def upload_env(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DOCS_DIR", tmp_path)
+    monkeypatch.setattr(
+        main,
+        "embed_texts",
+        lambda texts: [[0.1, 0.2] for _ in texts],
+    )
+
+    calls = {"old_ids": [], "upsert": [], "delete_ids": []}
+    monkeypatch.setattr(
+        main.store, "get_source_ids", lambda source: calls["old_ids"]
+    )
+    monkeypatch.setattr(
+        main.store,
+        "upsert_chunks",
+        lambda ids, texts, embeddings, metas: calls["upsert"].append(ids),
+    )
+    monkeypatch.setattr(
+        main.store, "delete_ids", lambda ids: calls["delete_ids"].append(ids)
+    )
+
+    return TestClient(main.app, raise_server_exceptions=False), tmp_path, calls
+
+
+def test_upload_writes_file_and_index(upload_env):
+    tc, docs_dir, calls = upload_env
+    content = ("# 标题\n\n" + "这是正文。" * 100).encode("utf-8")
+
+    res = tc.post(
+        "/api/documents",
+        files={"file": ("demo.md", content, "text/markdown")},
+    )
+
+    assert res.status_code == 200
+    assert res.json()["chunks"] >= 1
+    assert (docs_dir / "demo.md").exists()
+    assert calls["upsert"]
+    assert not list(docs_dir.glob(".upload-*"))
+
+
+def test_upload_deletes_stale_chunks(upload_env):
+    tc, docs_dir, calls = upload_env
+    calls["old_ids"] = ["demo.md#p1#c0", "demo.md#p1#c99"]
+    content = ("# 标题\n\n" + "这是正文。" * 100).encode("utf-8")
+
+    res = tc.post(
+        "/api/documents",
+        files={"file": ("demo.md", content, "text/markdown")},
+    )
+
+    assert res.status_code == 200
+    assert calls["delete_ids"] == [["demo.md#p1#c99"]]
+
+
+def test_embedding_failure_keeps_old_data(upload_env, monkeypatch):
+    tc, docs_dir, calls = upload_env
+    old_path = docs_dir / "demo.md"
+    old_path.write_text("旧内容", encoding="utf-8")
+
+    def boom(texts):
+        raise RuntimeError("embedding service down")
+
+    monkeypatch.setattr(main, "embed_texts", boom)
+    content = ("# 新标题\n\n" + "新正文。" * 100).encode("utf-8")
+
+    res = tc.post(
+        "/api/documents",
+        files={"file": ("demo.md", content, "text/markdown")},
+    )
+
+    assert res.status_code == 500
+    assert old_path.read_text(encoding="utf-8") == "旧内容"
+    assert calls["upsert"] == []

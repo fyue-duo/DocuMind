@@ -1,13 +1,14 @@
 def build_messages(question: str, contexts):
     context_text = "\n\n".join(
-        f"[{i + 1}] 来源：{c['source']} 第 {c['page']} 页\n{c['text']}"
+        f"[{c.get('cite_id', i + 1)}] 来源：{c['source']} 第 {c['page']} 页\n{c['text']}"
         for i, c in enumerate(contexts)
     )
 
     system = """你是文档问答助手。
 只根据提供的资料回答，不要使用资料以外的知识。
 如果资料中没有答案，明确说「资料中没有找到」，不要编造。
-回答后列出引用来源，格式：[1] 文件名 - 第 x 页。"""
+引用资料时使用资料前面的编号，不要重新编号。
+回答后列出引用来源，格式：[编号] 文件名 - 第 x 页。"""
 
     user = f"资料：\n{context_text}\n\n问题：{question}"
 

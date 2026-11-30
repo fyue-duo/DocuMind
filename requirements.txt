@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+openai
+chromadb
+pymupdf
+python-dotenv
+python-multipart
+pytest
+httpx

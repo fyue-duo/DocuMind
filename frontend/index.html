@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DocuMind 文档问答</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 40px auto; padding: 0 16px; background: #f7f7fb; color: #222; }
+    h1 { margin-bottom: 4px; }
+    .muted { color: #777; margin-top: 0; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin: 16px 0; box-shadow: 0 4px 20px rgba(0,0,0,.06); }
+    input[type=text] { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; }
+    button { padding: 9px 16px; border: 0; border-radius: 8px; background: #4f46e5; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; }
+    #answer { line-height: 1.7; }
+    #answer h1, #answer h2, #answer h3 { margin: 16px 0 8px; }
+    #answer table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+    #answer th, #answer td { border: 1px solid #e5e5ea; padding: 6px 10px; text-align: left; vertical-align: top; }
+    #answer code { background: #f2f2f7; padding: 2px 5px; border-radius: 4px; font-size: 0.92em; }
+    #answer pre { background: #f2f2f7; padding: 12px; border-radius: 8px; overflow-x: auto; }
+    #answer ul, #answer ol { padding-left: 24px; }
+    #sources { color: #666; font-size: 13px; white-space: pre-wrap; }
+    .row { display: flex; gap: 8px; align-items: center; }
+  </style>
+</head>
+<body>
+  <h1>DocuMind</h1>
+  <p class="muted">上传文档，基于 RAG 回答，并给出引用。</p>
+
+  <div class="card">
+    <div class="row">
+      <input type="file" id="file" accept=".pdf,.md,.txt" />
+      <button id="upload">上传</button>
+    </div>
+    <div id="docs" class="muted" style="margin-top:10px;"></div>
+  </div>
+
+  <div class="card">
+    <input type="text" id="question" placeholder="输入问题，例如：这份文档主要讲了什么？" />
+    <div style="margin-top:10px;">
+      <button id="ask">提问</button>
+    </div>
+    <div id="sources" style="margin-top:12px;"></div>
+    <div id="answer" style="margin-top:12px;"></div>
+  </div>
+
+  <script src="/marked.min.js"></script>
+  <script>
+    const fileInput = document.getElementById('file');
+    const uploadBtn = document.getElementById('upload');
+    const docsEl = document.getElementById('docs');
+    const questionInput = document.getElementById('question');
+    const askBtn = document.getElementById('ask');
+    const answerEl = document.getElementById('answer');
+    const sourcesEl = document.getElementById('sources');
+
+    function renderMarkdown(text) {
+      const safe = text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/`([^`]+)`/g, (match, code) => {
+          const restored = code.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+          return '`' + restored + '`';
+        });
+      return marked.parse(safe);
+    }
+
+    async function loadDocs() {
+      const res = await fetch('/api/documents');
+      const data = await res.json();
+      docsEl.textContent = data.documents.length
+        ? '已上传：' + data.documents.map(d => d.name).join('、')
+        : '还没有文档';
+    }
+
+    uploadBtn.onclick = async () => {
+      const file = fileInput.files[0];
+      if (!file) return alert('先选一个文件');
+
+      uploadBtn.disabled = true;
+      answerEl.textContent = '正在解析和入库...';
+      const form = new FormData();
+      form.append('file', file);
+
+      try {
+        const res = await fetch('/api/documents', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || '上传失败');
+        answerEl.textContent = `已入库 ${data.chunks} 个片段`;
+        await loadDocs();
+      } catch (err) {
+        answerEl.textContent = '错误：' + err.message;
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    };
+
+    askBtn.onclick = async () => {
+      const question = questionInput.value.trim();
+      if (!question) return;
+
+      askBtn.disabled = true;
+      answerEl.textContent = '';
+      sourcesEl.textContent = '';
+      let rawAnswer = '';
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split('\n\n');
+          buffer = parts.pop();
+
+          for (const part of parts) {
+            const line = part.trim();
+            if (!line.startsWith('data:')) continue;
+
+            const payload = line.slice(5).trim();
+            if (payload === '[DONE]') continue;
+
+            const event = JSON.parse(payload);
+            if (event.type === 'sources') {
+              sourcesEl.textContent = '引用：' + event.sources
+                .map((s, i) => `[${i + 1}] ${s.source} 第 ${s.page} 页`)
+                .join('  ');
+            }
+            if (event.type === 'token') {
+              rawAnswer += event.content;
+              answerEl.innerHTML = renderMarkdown(rawAnswer);
+            }
+          }
+        }
+      } catch (err) {
+        answerEl.textContent = '错误：' + err.message;
+      } finally {
+        askBtn.disabled = false;
+      }
+    };
+
+    loadDocs();
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/chroma/
+data/docs/*
+!data/docs/.gitkeep
+!data/docs/redbean-guide.md
+data/eval/*
+!data/eval/.gitkeep
+!data/eval/questions.jsonl
+.pytest_cache/
+*.log

@@ -1,0 +1,268 @@
+<div align="center">
+
+# DocuMind
+
+**基于 RAG 的文档知识库问答**
+
+上传 PDF / Markdown / TXT，提问，得到带引用的回答。
+
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![RAG](https://img.shields.io/badge/RAG-Chroma-FF6F61)
+![LLM](https://img.shields.io/badge/LLM-DeepSeek%20v4.1-4B0082)
+![BaiLian](https://img.shields.io/badge/Alibaba%20Cloud-BaiLian-FF6A00)
+
+</div>
+
+---
+
+## 项目简介
+
+DocuMind 是一个端到端的 RAG（检索增强生成）应用：
+
+- 上传文档后自动解析、切分、embedding，写入向量库
+- 提问时检索最相关的片段，交给大模型生成回答
+- 回答带原文引用，找不到答案时明确拒答
+- 前端用 SSE 实现流式输出
+
+模型使用**阿里云百炼**的 OpenAI 兼容接口：
+
+- 对话：`deepseek-v4.1-flash`
+- Embedding：`qwen3.7-text-embedding`（1024 维）
+
+向量库使用 Chroma，后端是 FastAPI，前端是原生 HTML/JS。
+
+## 功能截图
+
+![DocuMind 截图](docs/screenshot.png)
+
+## 功能
+
+- 上传 PDF / Markdown / TXT
+- 文本解析与切分（500 字 / 80 overlap）
+- Embedding + Chroma 向量检索
+- top-k 检索 + 原文引用
+- SSE 流式回答
+- 文档列表与删除
+- 20 条评测集 + Recall@5 脚本
+- `.env` 配置模型和 API Key
+
+## 技术栈
+
+| 层级 | 技术 |
+|---|---|
+| 后端 | Python 3.12、FastAPI、Uvicorn |
+| LLM | 阿里云百炼 `deepseek-v4.1-flash` |
+| Embedding | 阿里云百炼 `qwen3.7-text-embedding` |
+| 向量库 | Chroma（本地持久化，cosine） |
+| 前端 | 原生 HTML / JS、SSE、marked.js |
+| 测试 | pytest |
+
+## 架构
+
+```mermaid
+flowchart LR
+  U[用户] --> FE[Web 前端]
+  FE -->|上传文档| API[FastAPI]
+  FE -->|提问 SSE| API
+
+  API --> ING[解析 / 切分]
+  ING --> EMB[Embedding qwen3.7]
+  EMB --> VDB[(Chroma)]
+
+  API --> RET[检索 top-k]
+  RET --> VDB
+  RET --> GEN[Prompt 组装]
+  GEN --> LLM[DeepSeek v4.1]
+  LLM -->|流式回答| FE
+
+  API --> EVAL[评测脚本]
+  EVAL --> REPORT[Recall@5]
+```
+
+## 项目难点
+
+### 1. 文档切分与检索质量
+
+按字符切分，`chunk_size=500`、`overlap=80`，保留页码和片段 ID。片段太小会丢上下文，太大又会引入噪声；这两组参数是反复调出来的。
+
+### 2. 引用与拒答
+
+Prompt 明确要求「只根据资料回答」「资料里没有就说没有找到」，并在回答末尾列出引用来源。这样可以减少幻觉，也方便用户核对。
+
+### 3. 流式输出
+
+后端用 `StreamingResponse` 返回 SSE：
+
+```text
+data: {"type":"sources","sources":[...]}
+
+data: {"type":"token","content":"..."}
+
+data: [DONE]
+```
+
+前端用 `fetch` + `ReadableStream` 解析，逐字追加到页面。
+
+### 4. 评测
+
+`data/eval/questions.jsonl` 里每条问题带 `gold_chunk_ids`，脚本计算 Recall@5：
+
+```text
+Recall@5 = 检索结果中包含正确片段的次数 / 总问题数
+```
+
+没有评测的 RAG 项目，面试官很难判断效果；这是这个项目最重要的部分。
+
+### 5. 模型与成本
+
+通过 `.env` 切换模型，不写死。百炼有免费额度和学生券，DeepSeek 的价格也低，适合个人项目。
+
+### 6. 密钥安全
+
+API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.example`，没有任何真实密钥。
+
+## 评测结果
+
+| 指标 | 结果 |
+|---|---|
+| 文档片段数 | 115 |
+| 评测问题数 | 20 |
+| Recall@5 | **95%（19/20）** |
+| 对话模型 | `deepseek-v4.1-flash` |
+| Embedding | `qwen3.7-text-embedding`，1024 维 |
+
+> 说明：当前评测集基于示例文档构造，规模较小，主要用于验证链路和评测方法；后续会扩展到 50+ 条，并加入难例和答案正确率。
+>
+> 其中「存储 v2 的迁移顺序」这一条没有被 top-5 召回，说明单靠向量检索仍有提升空间；下一步会尝试 rerank 或混合检索。
+
+## 目录结构
+
+```
+DocuMind/
+  app/
+    main.py           FastAPI 入口
+    config.py         环境变量
+    rag/
+      chunker.py      文本切分
+      ingest.py       PDF / Markdown / TXT 解析
+      embedder.py     Embedding 调用
+      store.py        Chroma 封装
+      retriever.py    检索
+      prompt.py       Prompt 组装
+      chat.py         大模型调用与流式输出
+  scripts/
+    ingest_docs.py    批量入库
+    ask.py            命令行问答
+    evaluate.py       Recall@5 评测
+    list_chunks.py    查看片段 ID
+    build_eval.py     生成评测集
+    test_api.py       测试百炼 API
+    list_models.py    查看可用模型
+  frontend/
+    index.html        聊天页面
+    marked.min.js     Markdown 渲染
+  data/
+    docs/             文档（示例：redbean-guide.md）
+    eval/             评测集
+    chroma/           向量库（gitignore）
+  tests/
+  requirements.txt
+  Dockerfile
+  docker-compose.yml
+  .env.example
+```
+
+## 快速开始
+
+### 1. 安装依赖
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+如果 PowerShell 禁止运行激活脚本，可以跳过激活，直接用：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### 2. 配置 Key
+
+```bash
+copy .env.example .env
+```
+
+填入自己的百炼 Key：
+
+```bash
+DASHSCOPE_API_KEY=sk-xxxx
+DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+CHAT_MODEL=deepseek-v4.1-flash
+EMBED_MODEL=qwen3.7-text-embedding
+```
+
+> 模型 ID 以百炼控制台为准；如果账号里没有这两个模型，换成控制台里可用的 DeepSeek / Qwen 模型。
+
+### 3. 入库
+
+仓库自带一份示例文档 `data/docs/redbean-guide.md`：
+
+```bash
+python scripts/ingest_docs.py
+```
+
+换成自己的 PDF 时，把文件放进 `data/docs/`，删掉旧的 `data/chroma/` 后重新执行。
+
+### 4. 启动
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+打开：
+
+```text
+http://127.0.0.1:8000
+```
+
+## API
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET | `/api/health` | 健康检查 |
+| GET | `/api/documents` | 文档列表 |
+| POST | `/api/documents` | 上传并入库 |
+| DELETE | `/api/documents/{name}` | 删除文档及片段 |
+| POST | `/api/chat` | 提问（SSE 流式） |
+
+## 测试
+
+```bash
+pytest -q
+```
+
+## Docker（可选）
+
+```bash
+docker compose up --build
+```
+
+需要先准备好 `.env`。
+
+## Roadmap
+
+- [ ] rerank（bge / gte-rerank）
+- [ ] 混合检索（向量 + BM25）
+- [ ] 扩展到 50+ 条评测问题
+- [ ] 答案正确率 / 引用准确率评测
+- [ ] 文档管理页面（删除按钮）
+- [ ] 部署到公网
+
+## 说明
+
+- 示例文档 `data/docs/redbean-guide.md` 是作者自己的项目学习笔记，用来演示 RAG 和评测。
+- 换成自己的 PDF 时，注意不要提交含隐私内容的文档。
+- 不要把 `.env` 提交到 GitHub。

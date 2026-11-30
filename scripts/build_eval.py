@@ -75,6 +75,14 @@ for question, keyword in pairs:
     else:
         missing.append((question, keyword))
 
+# 保留手工补充的 answerable 题目（例如从 candidates.jsonl 合并进来的）
+pair_questions = {question for question, _ in pairs}
+extras = [
+    row for row in existing
+    if row.get("type", "answerable") == "answerable"
+    and row["question"] not in pair_questions
+]
+rows.extend(extras)
 rows.extend(negatives)
 
 output.write_text(

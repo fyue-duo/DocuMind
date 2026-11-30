@@ -6,6 +6,8 @@
 
 上传 PDF / Markdown / TXT，提问，得到带引用的回答。
 
+[![tests](https://github.com/fyue-duo/DocuMind/actions/workflows/test.yml/badge.svg)](https://github.com/fyue-duo/DocuMind/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/fyue-duo/DocuMind)](https://github.com/fyue-duo/DocuMind/releases)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![RAG](https://img.shields.io/badge/RAG-Chroma-FF6F61)

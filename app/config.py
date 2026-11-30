@@ -11,6 +11,8 @@ DASHSCOPE_BASE_URL = os.getenv(
 )
 CHAT_MODEL = os.getenv("CHAT_MODEL", "deepseek-v4.1-flash")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "qwen3.7-text-embedding")
+# 答案评测用的模型；留空则复用 CHAT_MODEL
+JUDGE_MODEL = os.getenv("JUDGE_MODEL", "") or CHAT_MODEL
 CHROMA_DIR = os.getenv("CHROMA_DIR", "data/chroma")
 COLLECTION_NAME = "documents"
 

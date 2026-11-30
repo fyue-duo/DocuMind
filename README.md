@@ -48,6 +48,7 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 - SSE 流式回答
 - 文档列表与删除
 - 30 条评测集（20 条答案 + 10 条负样本）+ Recall@5 / MRR / 阈值扫描
+- 答案正确率与引用准确率评测（LLM judge）
 - `.env` 配置模型和 API Key
 
 ## 技术栈
@@ -122,6 +123,12 @@ data: [DONE]
 python scripts/evaluate.py --json-out data/eval/report.json
 ```
 
+答案质量用 `scripts/evaluate_answers.py`：先跑完整的检索 + 生成，再用 LLM judge 对照 `gold_answer` 打 1–5 分，同时检查引用编号是否存在、是否被资料支持。
+
+```bash
+python scripts/evaluate_answers.py --json-out data/eval/answers.json
+```
+
 没有评测的 RAG 项目，面试官很难判断效果；这是这个项目最重要的部分。
 
 ### 5. 模型与成本
@@ -140,6 +147,11 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 | 评测问题数 | 30（20 条答案 + 10 条负样本） |
 | Recall@5（answerable） | **95%（19/20）** |
 | MRR（answerable） | 0.643 |
+| 答案平均分（LLM judge） | 4.60 / 5 |
+| 答案正确率 | 95% correct，5% partial，0% incorrect |
+| 引用存在率 | 100% |
+| 引用编号有效率 | 95% |
+| 引用被资料支持 | 95% |
 | 答案 top-1 距离 | 均值 0.324，最大 0.506 |
 | 负样本 top-1 距离 | 均值 0.482，最小 0.336 |
 | 拒答阈值 0.55 | 答案误拒 0%，负样本拒答 20% |
@@ -151,6 +163,8 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 > 其中「存储 v2 的迁移顺序」这一条没有被 top-5 召回，说明单靠向量检索仍有提升空间；下一步会尝试 rerank 或混合检索。
 >
 > 阈值 0.55 是保守值：在 20 条答案上不误拒，但 10 条负样本里只有 2 条被拒。原因是负样本仍带有「红豆日记」实体，向量距离天然较近；单靠阈值不够，后续需要 rerank 或 LLM 判定补足。
+>
+> 答案评测有两个真实问题：一条回答出现了不存在的 `[0]`，所以引用编号有效率是 95%；另一条 judge 说「未给出引用」，但回答里实际有 `[1]`，说明同模型 judge 有噪声。下一步会在 Prompt 里禁止越界编号、做引用后处理，并人工抽检 10% 校准 judge。
 
 ## 目录结构
 
@@ -273,10 +287,10 @@ docker compose up --build
 
 - [x] 检索分数阈值拒答（默认 0.55，附阈值扫描）
 - [x] 评测指标扩展为 Recall@5 / MRR / top-1 距离分布
+- [x] 答案正确率 / 引用准确率评测（LLM judge）
 - [ ] rerank（bge / gte-rerank）
 - [ ] 混合检索（向量 + BM25）
 - [ ] 扩展到 50+ 条评测问题
-- [ ] 答案正确率 / 引用准确率评测
 - [ ] 文档管理页面（删除按钮）
 - [ ] 部署到公网
 

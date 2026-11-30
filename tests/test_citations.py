@@ -1,4 +1,4 @@
-from app.rag.citations import assign_citations
+from app.rag.citations import assign_citations, extract_citation_ids
 
 
 def test_same_page_shares_one_citation_index():
@@ -23,3 +23,9 @@ def test_assign_citations_does_not_mutate_input():
     assign_citations(contexts)
 
     assert "cite_id" not in contexts[0]
+
+
+def test_extract_citation_ids():
+    assert extract_citation_ids("见 [1] 和 [2]，重复 [1]") == [1, 2]
+    assert extract_citation_ids("没有引用") == []
+    assert extract_citation_ids("[10] 和 [2]") == [2, 10]

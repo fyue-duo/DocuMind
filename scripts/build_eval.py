@@ -32,11 +32,27 @@ pairs = [
     ("草稿是怎么保存的？", "saveDraft"),
     ("单元测试用的是什么框架？", "node:test"),
     ("如何防止坏备份污染本地数据？", "sanitizeDiary"),
-    ("云函数超时时间建议设置多少？", "30 秒"),
     ("AI 聊天保留最近多少条上下文？", "最近 12 条"),
     ("备份导入的字段白名单是什么意思？", "字段白名单"),
-    ("Embedding 模型在规划里用的是什么？", "text-embedding-v3"),
+    ("存储 v2 迁移过程中索引写失败会怎样？", "索引写失败时保留旧数据"),
+    ("AI 云函数如何防止角色注入？", "只允许 `user / assistant`"),
 ]
+
+output = ROOT / "data/eval/questions.jsonl"
+
+existing = []
+if output.exists():
+    existing = [
+        json.loads(line)
+        for line in output.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+# 重跑脚本时保留手工维护的 gold_chunk_ids、gold_answer 和负样本
+existing_by_question = {
+    row["question"]: row for row in existing
+}
+negatives = [row for row in existing if row.get("type") == "unanswerable"]
 
 rows = []
 missing = []
@@ -50,25 +66,16 @@ for question, keyword in pairs:
             break
 
     if matched:
-        rows.append({
-            "question": question,
-            "gold_chunk_ids": [matched],
-            "type": "answerable",
-        })
+        # 已有题目优先保留人工确认过的 gold_chunk_ids
+        row = dict(existing_by_question.get(question, {}))
+        row["question"] = question
+        row["type"] = "answerable"
+        row.setdefault("gold_chunk_ids", [matched])
+        rows.append(row)
     else:
         missing.append((question, keyword))
 
-output = ROOT / "data/eval/questions.jsonl"
-
-# 保留手工维护的负样本，避免重跑脚本时把它们冲掉
-if output.exists():
-    existing = [
-        json.loads(line)
-        for line in output.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    negatives = [row for row in existing if row.get("type") == "unanswerable"]
-    rows.extend(negatives)
+rows.extend(negatives)
 
 output.write_text(
     "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n",

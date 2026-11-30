@@ -31,6 +31,10 @@ def answer(question: str, contexts, stream: bool = True):
         )
         return resp.choices[0].message.content
 
+    return _stream(messages)
+
+
+def _stream(messages):
     resp = _client().chat.completions.create(
         model=CHAT_MODEL,
         messages=messages,

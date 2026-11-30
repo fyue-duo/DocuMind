@@ -1,23 +1,23 @@
-{"question": "红豆日记的存储 v2 索引 key 叫什么？", "gold_chunk_ids": ["redbean-guide.md#p1#c87"]}
-{"question": "红豆日记为什么要把单 key 存储拆开？", "gold_chunk_ids": ["redbean-guide.md#p1#c87"]}
-{"question": "存储 v2 的迁移顺序是什么？", "gold_chunk_ids": ["redbean-guide.md#p1#c95"]}
-{"question": "日历为什么固定生成 42 个格子？", "gold_chunk_ids": ["redbean-guide.md#p1#c52"]}
-{"question": "今天没写日记，连续天数从哪天开始算？", "gold_chunk_ids": ["redbean-guide.md#p1#c56"]}
-{"question": "备份恢复为什么是幂等的？", "gold_chunk_ids": ["redbean-guide.md#p1#c81"]}
-{"question": "云函数如何限制每个用户的调用次数？", "gold_chunk_ids": ["redbean-guide.md#p1#c99"]}
-{"question": "图片为什么不能直接保存临时路径？", "gold_chunk_ids": ["redbean-guide.md#p1#c83"]}
-{"question": "写日记页为什么不做成 tab 页？", "gold_chunk_ids": ["redbean-guide.md#p1#c44"]}
-{"question": "导入备份前有哪几层校验？", "gold_chunk_ids": ["redbean-guide.md#p1#c78"]}
-{"question": "AI 云函数的密钥放在哪里？", "gold_chunk_ids": ["redbean-guide.md#p1#c67"]}
-{"question": "心情分析如何保证返回 JSON？", "gold_chunk_ids": ["redbean-guide.md#p1#c71"]}
-{"question": "日记列表的置顶排序怎么实现？", "gold_chunk_ids": ["redbean-guide.md#p1#c13"]}
-{"question": "草稿是怎么保存的？", "gold_chunk_ids": ["redbean-guide.md#p1#c19"]}
-{"question": "单元测试用的是什么框架？", "gold_chunk_ids": ["redbean-guide.md#p1#c103"]}
-{"question": "如何防止坏备份污染本地数据？", "gold_chunk_ids": ["redbean-guide.md#p1#c74"]}
-{"question": "AI 聊天保留最近多少条上下文？", "gold_chunk_ids": ["redbean-guide.md#p1#c69"]}
-{"question": "备份导入的字段白名单是什么意思？", "gold_chunk_ids": ["redbean-guide.md#p1#c81"]}
-{"question": "存储 v2 迁移过程中索引写失败会怎样？", "gold_chunk_ids": ["redbean-guide.md#p1#c92"]}
-{"question": "AI 云函数如何防止角色注入？", "gold_chunk_ids": ["redbean-guide.md#p1#c71"]}
+{"question": "红豆日记的存储 v2 索引 key 叫什么？", "gold_chunk_ids": ["redbean-guide.md#p1#c87"], "type": "answerable", "gold_answer": "存储 v2 的索引 key 叫 DIARY_INDEX_V2，里面保存版本号、日记 id 列表、草稿、标签和设置；每篇日记用 DIARY_ITEM_<id> 单独存。"}
+{"question": "红豆日记为什么要把单 key 存储拆开？", "gold_chunk_ids": ["redbean-guide.md#p1#c87"], "type": "answerable", "gold_answer": "因为微信单个 storage key 上限 1MB，v1 把所有日记放在一个 key 里，约 60 篇长文就会写失败；拆成索引加每篇一个 key 后可以存更多日记。"}
+{"question": "存储 v2 的迁移顺序是什么？", "gold_chunk_ids": ["redbean-guide.md#p1#c95"], "type": "answerable", "gold_answer": "先写每篇日记 item，再写索引，再写迁移完成标记，最后删除旧 key；任何一步失败都不会先删旧数据，重复执行是幂等的。"}
+{"question": "日历为什么固定生成 42 个格子？", "gold_chunk_ids": ["redbean-guide.md#p1#c52"], "type": "answerable", "gold_answer": "固定 6 行 × 7 列共 42 格，保证不同月份布局高度一致、切换月份时页面不跳动；前后补齐的日期由 Date 溢出自动归一化。"}
+{"question": "今天没写日记，连续天数从哪天开始算？", "gold_chunk_ids": ["redbean-guide.md#p1#c56"], "type": "answerable", "gold_answer": "今天有记录就从今天开始往前数；今天没写但昨天有，就从昨天开始算；今天和昨天都没有则连续天数为 0。"}
+{"question": "备份恢复为什么是幂等的？", "gold_chunk_ids": ["redbean-guide.md#p1#c81"], "type": "answerable", "gold_answer": "导入时用 Set 保存已有日记 id，已存在的 id 直接跳过，重复导入不会产生重复日记；策略上只增不改，不覆盖本机草稿和设置。"}
+{"question": "云函数如何限制每个用户的调用次数？", "gold_chunk_ids": ["redbean-guide.md#p1#c99"], "type": "answerable", "gold_answer": "云函数用 openid 加北京日期作为文档 id，在 ai_usage 集合里计数，默认每天最多 50 次；集合不存在时降级放行。"}
+{"question": "图片为什么不能直接保存临时路径？", "gold_chunk_ids": ["redbean-guide.md#p1#c83"], "type": "answerable", "gold_answer": "wx.chooseMedia 返回的 tempFilePath 是临时路径，重启小程序后会失效；必须复制到 wx.env.USER_DATA_PATH 才能长期访问。"}
+{"question": "写日记页为什么不做成 tab 页？", "gold_chunk_ids": ["redbean-guide.md#p1#c44"], "type": "answerable", "gold_answer": "tab 页只能通过 switchTab 打开，不能带 query 参数，也无法传 id 进入编辑模式；做成普通页面后用 navigateTo 可以带 date 或 id，并能 navigateBack。"}
+{"question": "导入备份前有哪几层校验？", "gold_chunk_ids": ["redbean-guide.md#p1#c78"], "type": "answerable", "gold_answer": "导入前做三层校验：文件不超过 10MB、日记不超过 10000 篇、每条记录做字段白名单和类型/长度清洗。"}
+{"question": "AI 云函数的密钥放在哪里？", "gold_chunk_ids": ["redbean-guide.md#p1#c67"], "type": "answerable", "gold_answer": "密钥只放在云函数运行环境变量 DEEPSEEK_API_KEY 里，前端代码和小程序包体中没有 key，前端通过 wx.cloud.callFunction 调用。"}
+{"question": "心情分析如何保证返回 JSON？", "gold_chunk_ids": ["redbean-guide.md#p1#c71"], "type": "answerable", "gold_answer": "请求时设置 response_format: { type: 'json_object' }，Prompt 里给出 JSON schema；返回后再 JSON.parse，解析失败有兜底。"}
+{"question": "日记列表的置顶排序怎么实现？", "gold_chunk_ids": ["redbean-guide.md#p1#c13"], "type": "answerable", "gold_answer": "先按 isPinned 降序，置顶的排在前面；同一组内再按 createdAt 倒序，最新的在前。"}
+{"question": "草稿是怎么保存的？", "gold_chunk_ids": ["redbean-guide.md#p1#c19"], "type": "answerable", "gold_answer": "DiaryService.saveDraft 把草稿写入存储并记录 savedAt；读取用 getDraft，清除用 clearDraft。v2 中草稿放在索引的 drafts 里。"}
+{"question": "单元测试用的是什么框架？", "gold_chunk_ids": ["redbean-guide.md#p1#c103"], "type": "answerable", "gold_answer": "用的是 Node.js 内置的 node:test，断言用 node:assert/strict，通过 npm test 或 node --test 运行。"}
+{"question": "如何防止坏备份污染本地数据？", "gold_chunk_ids": ["redbean-guide.md#p1#c74"], "type": "answerable", "gold_answer": "导入前用 sanitizeDiary 做字段白名单和类型/长度校验，非法记录返回 null 并跳过；同时限制文件 10MB、最多 10000 篇，避免坏备份污染本地数据。"}
+{"question": "AI 聊天保留最近多少条上下文？", "gold_chunk_ids": ["redbean-guide.md#p1#c69"], "type": "answerable", "gold_answer": "只保留最近 12 条聊天记录，也就是 history.slice(-12)，并逐条校验 role 和 content 长度。"}
+{"question": "备份导入的字段白名单是什么意思？", "gold_chunk_ids": ["redbean-guide.md#p1#c81"], "type": "answerable", "gold_answer": "字段白名单是指只保留 id、title、content、createdAt 等已知字段，丢弃未知字段，并校验类型和长度，防止坏备份写入脏数据。"}
+{"question": "存储 v2 迁移过程中索引写失败会怎样？", "gold_chunk_ids": ["redbean-guide.md#p1#c92"], "type": "answerable", "gold_answer": "索引写失败时直接返回，保留旧的 DIARY_DATABASE 数据，不写迁移完成标记、不删旧 key；下次启动会重新尝试迁移。"}
+{"question": "AI 云函数如何防止角色注入？", "gold_chunk_ids": ["redbean-guide.md#p1#c71"], "type": "answerable", "gold_answer": "只允许 history 里的 role 是 user 或 assistant，过滤掉 system 等角色，防止客户端塞入 system 消息覆盖系统提示；同时限制单条内容 3000 字。"}
 {"question": "红豆日记的付费订阅价格是多少？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及付费"}
 {"question": "红豆日记支持导出为 PDF 吗？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档只提到 JSON 备份"}
 {"question": "微信小程序的审核流程需要多久？", "gold_chunk_ids": [], "type": "unanswerable", "note": "文档未提及审核"}

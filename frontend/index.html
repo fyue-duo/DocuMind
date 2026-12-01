@@ -63,6 +63,7 @@
     tokenInput.oninput = () => {
       localStorage.setItem(TOKEN_KEY, tokenInput.value.trim());
     };
+    tokenInput.onchange = () => loadDocs();
 
     function authHeaders() {
       const token = (localStorage.getItem(TOKEN_KEY) || '').trim();
@@ -110,11 +111,20 @@
     }
 
     async function loadDocs() {
-      const res = await fetch('/api/documents', { headers: authHeaders() });
-      const data = await res.json();
-      docsEl.textContent = data.documents.length
-        ? '已上传：' + data.documents.map(d => d.name).join('、')
-        : '还没有文档';
+      try {
+        const res = await fetch('/api/documents', { headers: authHeaders() });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || '加载文档失败');
+        }
+
+        docsEl.textContent = data.documents.length
+          ? '已上传：' + data.documents.map(d => d.name).join('、')
+          : '还没有文档';
+      } catch (err) {
+        docsEl.textContent = '文档加载失败：' + err.message;
+      }
     }
 
     uploadBtn.onclick = async () => {

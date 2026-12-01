@@ -1,14 +1,31 @@
 import json
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app.config import REFUSAL_DISTANCE, RETRIEVAL_MODE
+from app.config import (
+    ALLOWED_ORIGINS,
+    API_TOKEN,
+    RATE_LIMIT_PER_MINUTE,
+    REFUSAL_DISTANCE,
+    RETRIEVAL_MODE,
+)
 from app.rag import hybrid, store
 from app.rag.chat import answer
 from app.rag.citations import CitationStreamFilter, assign_citations
@@ -21,9 +38,9 @@ app = FastAPI(title="DocuMind")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 DOCS_DIR = Path("data/docs")
@@ -31,6 +48,53 @@ DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_QUESTION_CHARS = 2000
+
+_rate_hits = defaultdict(deque)
+_rate_lock = threading.Lock()
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
+
+
+def require_token(authorization: str | None = Header(default=None)):
+    """API_TOKEN 非空时要求 Bearer Token；本地 demo 留空即关闭。"""
+    if not API_TOKEN:
+        return
+    if authorization != f"Bearer {API_TOKEN}":
+        raise HTTPException(401, "需要有效的访问令牌")
+
+
+def rate_limit(request: Request):
+    if RATE_LIMIT_PER_MINUTE <= 0:
+        return
+
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+
+    with _rate_lock:
+        hits = _rate_hits[client_ip]
+        while hits and now - hits[0] >= 60:
+            hits.popleft()
+
+        if len(hits) >= RATE_LIMIT_PER_MINUTE:
+            raise HTTPException(429, "请求过于频繁，请稍后再试")
+
+        hits.append(now)
+
+        # 防止 IP 无限增长；只保留最近一分钟有请求的 IP
+        if len(_rate_hits) > 10000:
+            stale = [
+                ip for ip, values in _rate_hits.items()
+                if not values or now - values[-1] > 60
+            ]
+            for ip in stale:
+                del _rate_hits[ip]
 
 
 class ChatRequest(BaseModel):
@@ -43,7 +107,10 @@ def health():
 
 
 @app.get("/api/documents")
-def list_documents():
+def list_documents(
+    _token: None = Depends(require_token),
+    _rate: None = Depends(rate_limit),
+):
     files = []
     for path in DOCS_DIR.iterdir():
         if (
@@ -56,7 +123,11 @@ def list_documents():
 
 
 @app.post("/api/documents")
-def upload_document(file: UploadFile = File(...)):
+def upload_document(
+    file: UploadFile = File(...),
+    _token: None = Depends(require_token),
+    _rate: None = Depends(rate_limit),
+):
     filename = Path(file.filename or "").name
     suffix = Path(filename).suffix.lower()
 
@@ -104,7 +175,11 @@ def upload_document(file: UploadFile = File(...)):
 
 
 @app.delete("/api/documents/{filename}")
-def delete_document(filename: str):
+def delete_document(
+    filename: str,
+    _token: None = Depends(require_token),
+    _rate: None = Depends(rate_limit),
+):
     if Path(filename).name != filename:
         raise HTTPException(400, "文件名不合法")
 
@@ -119,7 +194,11 @@ def delete_document(filename: str):
 
 
 @app.post("/api/chat")
-def chat(req: ChatRequest):
+def chat(
+    req: ChatRequest,
+    _token: None = Depends(require_token),
+    _rate: None = Depends(rate_limit),
+):
     question = req.question.strip()
     if not question:
         raise HTTPException(400, "问题不能为空")

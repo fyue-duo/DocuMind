@@ -24,3 +24,15 @@ REFUSAL_DISTANCE = float(os.getenv("REFUSAL_DISTANCE", "0.55"))
 
 # vector：纯向量检索；hybrid：BM25 + 向量，加权 RRF 融合
 RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "hybrid").lower()
+
+# 安全相关：留空 API_TOKEN 表示本地 demo 不启用鉴权
+API_TOKEN = os.getenv("API_TOKEN", "")
+
+_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:8000,http://127.0.0.1:8000",
+)
+ALLOWED_ORIGINS = [item.strip() for item in _origins.split(",") if item.strip()]
+
+# 每个 IP 每分钟最多请求数；0 表示关闭
+RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "20"))

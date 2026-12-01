@@ -254,6 +254,10 @@ CHAT_MODEL=deepseek-v4.1-flash
 EMBED_MODEL=qwen3.7-text-embedding
 RETRIEVAL_MODE=hybrid
 REFUSAL_DISTANCE=0.55
+# 公网部署时设置；本地 demo 可留空
+API_TOKEN=
+ALLOWED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+RATE_LIMIT_PER_MINUTE=20
 ```
 
 > 模型 ID 以百炼控制台为准；如果账号里没有这两个模型，换成控制台里可用的 DeepSeek / Qwen 模型。
@@ -290,6 +294,8 @@ http://127.0.0.1:8000
 | DELETE | `/api/documents/{name}` | 删除文档及片段 |
 | POST | `/api/chat` | 提问（SSE 流式） |
 
+> 设置 `API_TOKEN` 后，除 `/api/health` 外的接口都需要 `Authorization: Bearer <token>`。
+
 ## 测试
 
 ```bash
@@ -303,6 +309,15 @@ docker compose up --build
 ```
 
 需要先准备好 `.env`。
+
+## 安全
+
+- **鉴权**：设置 `API_TOKEN` 后，除 `/api/health` 外的接口都要求 `Authorization: Bearer <token>`；前端顶部的「访问令牌」输入框会把 token 存到 localStorage。
+- **限流**：`RATE_LIMIT_PER_MINUTE` 默认每个 IP 每分钟 20 次，设为 `0` 关闭；公网部署建议再用 Nginx/网关做全局限流。
+- **CORS**：`ALLOWED_ORIGINS` 默认只允许 localhost；公网部署改成自己的域名，不要用 `*`。
+- **XSS**：Markdown 渲染后做 URL 白名单，只允许 `http(s)`、`mailto:`、`#`、`/`，过滤 `javascript:` 和 `data:` 链接。
+- **单用户假设**：当前没有 owner / tenant 隔离；公网部署前必须加文档归属，否则拿到 token 的人可以查看/删除全部文档。
+- **密钥**：`.env` 已在 `.gitignore` 和 `.dockerignore` 中；不要提交或分享。
 
 ## Roadmap
 

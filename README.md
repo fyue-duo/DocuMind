@@ -48,6 +48,7 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 - Embedding + Chroma 向量检索
 - BM25 + 向量混合检索（加权 RRF，可切回纯向量）
 - top-k 检索 + 原文引用
+- 多轮对话：最近 12 条消息 + query rewriting
 - top-1 距离阈值拒答（`REFUSAL_DISTANCE` 可配置）
 - SSE 流式回答
 - 文档列表与删除
@@ -302,6 +303,7 @@ http://127.0.0.1:8000
 | POST | `/api/chat` | 提问（SSE 流式） |
 
 > 设置 `API_TOKEN` 后，除 `/api/health` 外的接口都需要 `Authorization: Bearer <token>`。
+> `/api/chat` 可以带可选 `history: [{role, content}]`，后端只取最近 12 条并先改写成独立检索问题。
 
 ## 测试
 
@@ -309,7 +311,7 @@ http://127.0.0.1:8000
 pytest -q
 ```
 
-当前 44 个用例，覆盖切分、Prompt、引用过滤、拒答、上传、解析上限、鉴权、限流和安全响应头。
+当前 49 个用例，覆盖切分、Prompt、多轮改写、引用过滤、拒答、上传、解析上限、鉴权、限流和安全响应头。
 
 ## Docker（可选）
 
@@ -340,12 +342,12 @@ docker compose up --build
 - [x] 混合检索（向量 + BM25，加权 RRF）
 - [x] PDF 解析上限、`<documents>` 提示注入防护、上游超时/重试
 - [x] 扩展到 50 条评测问题（40 答案 + 10 负样本）
+- [x] 多轮对话 / query rewriting
 - [ ] rerank（bge / gte-rerank）
-- [ ] 多轮对话 / query rewriting
 - [ ] 异步入库 + 可观测性
 - [ ] 多租户 / 文档归属
 - [ ] 表格 / 图片解析
-- [ ] 文档管理页面（删除按钮）
+- [x] 文档管理页面（删除按钮）
 - [ ] 部署到公网
 
 ## 说明

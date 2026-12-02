@@ -1,4 +1,4 @@
-def build_messages(question: str, contexts):
+def build_messages(question: str, contexts, history=None):
     context_text = "\n\n".join(
         f"[{c.get('cite_id', i + 1)}] 来源：{c['source']} 第 {c['page']} 页\n{c['text']}"
         for i, c in enumerate(contexts)
@@ -17,7 +17,21 @@ def build_messages(question: str, contexts):
         f"问题：{question}"
     )
 
-    return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
+    messages = [{"role": "system", "content": system}]
+
+    for item in (history or [])[-12:]:
+        role = item.get("role")
+        content = item.get("content")
+
+        if (
+            role in ("user", "assistant")
+            and isinstance(content, str)
+            and content.strip()
+        ):
+            messages.append({
+                "role": role,
+                "content": content[:2000],
+            })
+
+    messages.append({"role": "user", "content": user})
+    return messages

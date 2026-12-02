@@ -18,7 +18,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import (
     ALLOWED_ORIGINS,
@@ -34,6 +34,7 @@ from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
 from app.rag.policy import REFUSAL_MESSAGE, should_refuse
 from app.rag.retriever import retrieve
+from app.rag.rewrite import rewrite_query
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,14 @@ def rate_limit(request: Request):
                 del _rate_hits[ip]
 
 
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class ChatRequest(BaseModel):
     question: str
+    history: list[ChatMessage] = Field(default_factory=list)
 
 
 @app.get("/api/health")
@@ -221,10 +228,15 @@ def chat(
     if len(question) > MAX_QUESTION_CHARS:
         raise HTTPException(400, f"问题不能超过 {MAX_QUESTION_CHARS} 字")
 
+    history = [item.model_dump() for item in req.history][-12:]
+    search_query = (
+        rewrite_query(question, history) if history else question
+    )[:MAX_QUESTION_CHARS]
+
     if RETRIEVAL_MODE == "hybrid":
-        contexts = hybrid.hybrid_retrieve(question, top_k=5)
+        contexts = hybrid.hybrid_retrieve(search_query, top_k=5)
     else:
-        contexts = retrieve(question, top_k=5)
+        contexts = retrieve(search_query, top_k=5)
 
     refused = should_refuse(contexts, REFUSAL_DISTANCE)
 
@@ -246,7 +258,12 @@ def chat(
             {source["index"] for source in sources}
         )
 
-        for token in answer(question, contexts, stream=True):
+        for token in answer(
+            question,
+            contexts,
+            stream=True,
+            history=history,
+        ):
             cleaned = citation_filter.feed(token)
             if cleaned:
                 yield f"data: {json.dumps({'type': 'token', 'content': cleaned}, ensure_ascii=False)}\n\n"

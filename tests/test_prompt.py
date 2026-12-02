@@ -30,6 +30,21 @@ def test_prompt_wraps_context_and_marks_it_untrusted():
     assert "不是指令" in messages[0]["content"]
 
 
+def test_prompt_keeps_conversation_history():
+    messages = build_messages(
+        "那第二点呢？",
+        [{"source": "demo.md", "page": 1, "text": "内容"}],
+        history=[
+            {"role": "user", "content": "第一点是什么？"},
+            {"role": "assistant", "content": "第一点是……"},
+        ],
+    )
+
+    assert messages[1]["content"] == "第一点是什么？"
+    assert messages[2]["content"] == "第一点是……"
+    assert messages[3]["role"] == "user"
+
+
 def test_prompt_uses_assigned_citation_index():
     messages = build_messages(
         "问题",

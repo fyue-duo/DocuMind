@@ -42,6 +42,7 @@
     <input type="text" id="question" placeholder="输入问题，例如：这份文档主要讲了什么？" />
     <div style="margin-top:10px;">
       <button id="ask">提问</button>
+      <button id="newChat" style="margin-left:8px;background:#e5e5ea;color:#333;">新对话</button>
     </div>
     <div id="sources" style="margin-top:12px;"></div>
     <div id="answer" style="margin-top:12px;"></div>
@@ -54,7 +55,9 @@
     const docsEl = document.getElementById('docs');
     const questionInput = document.getElementById('question');
     const askBtn = document.getElementById('ask');
+    const newChatBtn = document.getElementById('newChat');
     const answerEl = document.getElementById('answer');
+    let conversation = [];
     const sourcesEl = document.getElementById('sources');
     const tokenInput = document.getElementById('token');
     const TOKEN_KEY = 'documind_token';
@@ -110,6 +113,58 @@
       return doc.body.innerHTML;
     }
 
+    function renderDocs(documents) {
+      docsEl.replaceChildren();
+
+      if (!documents.length) {
+        docsEl.textContent = '还没有文档';
+        return;
+      }
+
+      const label = document.createElement('div');
+      label.textContent = '已上传：';
+      docsEl.appendChild(label);
+
+      documents.forEach(doc => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.style.marginTop = '6px';
+
+        const name = document.createElement('span');
+        name.textContent = doc.name;
+        name.style.flex = '1';
+
+        const remove = document.createElement('button');
+        remove.textContent = '删除';
+        remove.style.background = '#e5e5ea';
+        remove.style.color = '#333';
+        remove.onclick = () => deleteDocument(doc.name);
+
+        row.append(name, remove);
+        docsEl.appendChild(row);
+      });
+    }
+
+    async function deleteDocument(name) {
+      if (!window.confirm(`确定删除「${name}」？`)) return;
+
+      try {
+        const res = await fetch(
+          '/api/documents/' + encodeURIComponent(name),
+          { method: 'DELETE', headers: authHeaders() }
+        );
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || '删除失败');
+        }
+
+        await loadDocs();
+      } catch (err) {
+        window.alert('删除失败：' + err.message);
+      }
+    }
+
     async function loadDocs() {
       try {
         const res = await fetch('/api/documents', { headers: authHeaders() });
@@ -119,9 +174,7 @@
           throw new Error(data.detail || '加载文档失败');
         }
 
-        docsEl.textContent = data.documents.length
-          ? '已上传：' + data.documents.map(d => d.name).join('、')
-          : '还没有文档';
+        renderDocs(data.documents);
       } catch (err) {
         docsEl.textContent = '文档加载失败：' + err.message;
       }
@@ -169,7 +222,10 @@
             'Content-Type': 'application/json',
             ...authHeaders()
           },
-          body: JSON.stringify({ question }),
+          body: JSON.stringify({
+            question,
+            history: conversation.slice(-12)
+          }),
         });
 
         const reader = res.body.getReader();
@@ -203,11 +259,23 @@
             }
           }
         }
+
+        if (rawAnswer) {
+          conversation.push({ role: 'user', content: question });
+          conversation.push({ role: 'assistant', content: rawAnswer });
+          conversation = conversation.slice(-12);
+        }
       } catch (err) {
         answerEl.textContent = '错误：' + err.message;
       } finally {
         askBtn.disabled = false;
       }
+    };
+
+    newChatBtn.onclick = () => {
+      conversation = [];
+      answerEl.textContent = '';
+      sourcesEl.textContent = '';
     };
 
     loadDocs();

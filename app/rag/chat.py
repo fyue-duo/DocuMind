@@ -26,8 +26,8 @@ def _client() -> OpenAI:
     )
 
 
-def answer(question: str, contexts, stream: bool = True):
-    messages = build_messages(question, contexts)
+def answer(question: str, contexts, stream: bool = True, history=None):
+    messages = build_messages(question, contexts, history)
 
     if not stream:
         resp = _client().chat.completions.create(

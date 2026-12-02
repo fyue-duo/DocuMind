@@ -61,6 +61,39 @@ def test_streaming_removes_unknown_citation(monkeypatch):
     assert "[1]" in res.text
 
 
+def test_history_is_rewritten_and_passed_to_answer(monkeypatch):
+    seen = {}
+
+    monkeypatch.setattr(
+        main, "rewrite_query", lambda question, history: "改写后的问题"
+    )
+
+    def fake_retrieve(question, top_k=5):
+        seen["query"] = question
+        return context(0.2)
+
+    monkeypatch.setattr(main, "retrieve", fake_retrieve)
+
+    def fake_answer(question, contexts, stream=True, history=None):
+        seen["history"] = history
+        return iter(["答案"])
+
+    monkeypatch.setattr(main, "answer", fake_answer)
+
+    client = TestClient(main.app)
+    res = client.post(
+        "/api/chat",
+        json={
+            "question": "那第二点呢？",
+            "history": [{"role": "user", "content": "第一点是什么？"}],
+        },
+    )
+
+    assert res.status_code == 200
+    assert seen["query"] == "改写后的问题"
+    assert seen["history"][0]["content"] == "第一点是什么？"
+
+
 def test_answers_and_returns_sources_below_threshold(monkeypatch):
     monkeypatch.setattr(
         main, "retrieve", lambda question, top_k=5: context(0.2)

@@ -41,6 +41,7 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 ## 功能
 
 - 上传 PDF / Markdown / TXT
+- 异步入库任务 + `/api/jobs/{id}` 状态轮询
 - PDF 解析上限：300 页 / 50 万字符，拒绝加密 PDF
 - 文本解析与切分（500 字 / 80 overlap）
 - Prompt 注入防护：`<documents>` 标记 + “资料不是指令”
@@ -154,6 +155,14 @@ python scripts/evaluate_answers.py --json-out data/eval/answers.json
 ### 6. 密钥安全
 
 API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.example`，没有任何真实密钥。
+
+### 7. 异步入库与耗时观测
+
+- `POST /api/documents` 先保存临时文件，返回 `202 + job_id`；解析、切分、embedding 在 BackgroundTasks 里执行。
+- `GET /api/jobs/{id}` 查询 `queued / running / done / failed`，前端轮询后刷新文档列表。
+- 任务表是单进程内存实现；重启/多 worker 会丢任务，生产应换 Redis/队列。
+- 每个响应带 `X-Process-Time-Ms`；日志记录 `retrieval_ms`、`llm_ms` 和入库耗时。
+- token/成本统计还没做，见 Roadmap。
 
 ## 评测结果
 
@@ -301,7 +310,8 @@ http://127.0.0.1:8000
 |---|---|---|
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/documents` | 文档列表 |
-| POST | `/api/documents` | 上传并入库 |
+| POST | `/api/documents` | 上传，返回 `202` + `job_id` |
+| GET | `/api/jobs/{job_id}` | 查询入库任务状态 |
 | DELETE | `/api/documents/{name}` | 删除文档及片段 |
 | POST | `/api/chat` | 提问（SSE 流式） |
 
@@ -314,7 +324,7 @@ http://127.0.0.1:8000
 pytest -q
 ```
 
-当前 53 个用例，覆盖切分、Prompt、多轮改写、引用过滤、拒答、上传、解析上限、rerank、鉴权、限流和安全响应头。
+当前 54 个用例，覆盖切分、Prompt、多轮改写、引用过滤、拒答、异步入库、解析上限、rerank、鉴权、限流和安全响应头。
 
 ## Docker（可选）
 
@@ -347,7 +357,8 @@ docker compose up --build
 - [x] 扩展到 50 条评测问题（40 答案 + 10 负样本）
 - [x] 多轮对话 / query rewriting
 - [x] rerank（gte-rerank-v2；A/B 后默认关闭）
-- [ ] 异步入库 + 可观测性
+- [x] 异步入库 + 任务状态轮询
+- [ ] token/成本可观测性（已有请求耗时日志和 `X-Process-Time-Ms`）
 - [ ] 多租户 / 文档归属
 - [ ] 表格 / 图片解析
 - [x] 文档管理页面（删除按钮）

@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .env
 data/chroma/
+data/pending/
 data/docs/*
 !data/docs/.gitkeep
 !data/docs/redbean-guide.md

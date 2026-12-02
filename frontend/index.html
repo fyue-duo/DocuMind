@@ -180,6 +180,32 @@
       }
     }
 
+    async function pollJob(jobId) {
+      for (let attempt = 0; attempt < 90; attempt += 1) {
+        await new Promise(resolve => setTimeout(resolve, 800));
+
+        const res = await fetch(
+          '/api/jobs/' + encodeURIComponent(jobId),
+          { headers: authHeaders() }
+        );
+        const job = await res.json();
+
+        if (!res.ok) {
+          throw new Error(job.detail || '查询入库任务失败');
+        }
+        if (job.status === 'done') {
+          return job;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || '入库失败');
+        }
+
+        answerEl.textContent = `正在入库...（${job.status}）`;
+      }
+
+      throw new Error('入库超时，请刷新页面查看结果');
+    }
+
     uploadBtn.onclick = async () => {
       const file = fileInput.files[0];
       if (!file) return alert('先选一个文件');
@@ -197,7 +223,14 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || '上传失败');
-        answerEl.textContent = `已入库 ${data.chunks} 个片段`;
+
+        if (data.job_id) {
+          const job = await pollJob(data.job_id);
+          answerEl.textContent = `已入库 ${job.chunks} 个片段`;
+        } else {
+          answerEl.textContent = `已入库 ${data.chunks} 个片段`;
+        }
+
         await loadDocs();
       } catch (err) {
         answerEl.textContent = '错误：' + err.message;

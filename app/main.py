@@ -2,11 +2,11 @@ import json
 import logging
 import threading
 import time
-import uuid
 from collections import defaultdict, deque
 from pathlib import Path
 
 from fastapi import (
+    BackgroundTasks,
     Depends,
     FastAPI,
     File,
@@ -16,10 +16,11 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import jobs
 from app.config import (
     ALLOWED_ORIGINS,
     API_TOKEN,
@@ -53,6 +54,16 @@ app.add_middleware(
 DOCS_DIR = Path("data/docs")
 DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
+PENDING_DIR = Path("data/pending")
+PENDING_DIR.mkdir(parents=True, exist_ok=True)
+
+# 进程重启后清掉没处理完的临时文件
+for _stale in PENDING_DIR.glob("*"):
+    try:
+        _stale.unlink()
+    except OSError:
+        pass
+
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_QUESTION_CHARS = 2000
 
@@ -62,10 +73,17 @@ _rate_lock = threading.Lock()
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    started = time.perf_counter()
     response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "X-Process-Time-Ms",
+        f"{elapsed_ms:.1f}",
+    )
     return response
 
 
@@ -135,8 +153,58 @@ def list_documents(
     return {"documents": files}
 
 
-@app.post("/api/documents")
+def process_upload(job_id: str, tmp_path: Path, filename: str):
+    started = time.perf_counter()
+    jobs.update(job_id, status="running")
+
+    try:
+        ids, texts, metas = build_chunks(
+            tmp_path,
+            source=filename,
+        )
+        if not texts:
+            raise ValueError("没有从文档中解析到文本")
+
+        embeddings = embed_texts(texts)
+        old_ids = store.get_source_ids(filename)
+
+        tmp_path.replace(DOCS_DIR / filename)
+        store.upsert_chunks(ids, texts, embeddings, metas)
+
+        new_ids = set(ids)
+        stale_ids = [old_id for old_id in old_ids if old_id not in new_ids]
+        store.delete_ids(stale_ids)
+        hybrid.reset_index()
+
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        jobs.update(job_id, status="done", chunks=len(texts))
+        logger.info(
+            "ingest done file=%s chunks=%d elapsed_ms=%.1f",
+            filename,
+            len(texts),
+            elapsed_ms,
+        )
+    except ValueError as exc:
+        logger.warning("ingest failed file=%s: %s", filename, exc)
+        jobs.update(job_id, status="failed", error=str(exc))
+    except Exception as exc:
+        logger.warning("ingest failed file=%s: %s", filename, exc)
+        jobs.update(
+            job_id,
+            status="failed",
+            error="文档解析失败，请检查文件格式",
+        )
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+@app.post("/api/documents", status_code=202)
 def upload_document(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     _token: None = Depends(require_token),
     _rate: None = Depends(rate_limit),
@@ -149,8 +217,9 @@ def upload_document(
     if suffix not in (".pdf", ".md", ".txt"):
         raise HTTPException(400, "只支持 PDF / Markdown / TXT")
 
-    final_path = DOCS_DIR / filename
-    tmp_path = DOCS_DIR / f".upload-{uuid.uuid4().hex}{suffix}"
+    job = jobs.create(filename)
+    job_id = job["job_id"]
+    tmp_path = PENDING_DIR / f"{job_id}{suffix}"
 
     try:
         size = 0
@@ -160,44 +229,44 @@ def upload_document(
                 if size > MAX_UPLOAD_BYTES:
                     raise HTTPException(413, "文件不能超过 20MB")
                 f.write(chunk)
-
-        # 先解析、切分、embedding，全部成功后再动向量库；
-        # 中途失败时旧索引保持不变。
-        try:
-            ids, texts, metas = build_chunks(
-                tmp_path,
-                source=filename,
-            )
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        except Exception as exc:
-            logger.warning("文档解析失败 %s: %s", filename, exc)
-            raise HTTPException(
-                400,
-                "文档解析失败，请检查文件格式",
-            ) from exc
-
-        if not texts:
-            raise HTTPException(400, "没有从文档中解析到文本")
-
-        embeddings = embed_texts(texts)
-        old_ids = store.get_source_ids(filename)
-
-        tmp_path.replace(final_path)
-        store.upsert_chunks(ids, texts, embeddings, metas)
-
-        new_ids = set(ids)
-        stale_ids = [old_id for old_id in old_ids if old_id not in new_ids]
-        store.delete_ids(stale_ids)
-        hybrid.reset_index()
-    finally:
+    except HTTPException as exc:
+        jobs.update(job_id, status="failed", error=str(exc.detail))
         if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
+            tmp_path.unlink()
+        raise
+    except Exception as exc:
+        logger.warning("保存上传文件失败 %s: %s", filename, exc)
+        jobs.update(job_id, status="failed", error="保存上传文件失败")
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise HTTPException(400, "保存上传文件失败") from exc
 
-    return {"filename": filename, "chunks": len(texts)}
+    background_tasks.add_task(
+        process_upload,
+        job_id,
+        tmp_path,
+        filename,
+    )
+
+    return JSONResponse(
+        status_code=202,
+        content={
+            "job_id": job_id,
+            "status": "queued",
+            "filename": filename,
+        },
+    )
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(
+    job_id: str,
+    _token: None = Depends(require_token),
+):
+    job = jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    return job
 
 
 @app.delete("/api/documents/{filename}")
@@ -237,6 +306,7 @@ def chat(
     )[:MAX_QUESTION_CHARS]
 
     candidate_k = RERANK_CANDIDATES if RERANK_ENABLED else 5
+    retrieval_started = time.perf_counter()
 
     if RETRIEVAL_MODE == "hybrid":
         contexts = hybrid.hybrid_retrieve(search_query, top_k=candidate_k)
@@ -248,39 +318,57 @@ def chat(
 
     refused = should_refuse(contexts, REFUSAL_DISTANCE)
 
+    logger.info(
+        "chat retrieval mode=%s rerank=%s contexts=%d refused=%s "
+        "history=%d retrieval_ms=%.1f",
+        RETRIEVAL_MODE,
+        RERANK_ENABLED,
+        len(contexts),
+        refused,
+        len(history),
+        (time.perf_counter() - retrieval_started) * 1000,
+    )
+
     if refused:
         contexts, sources = [], []
     else:
         contexts, sources = assign_citations(contexts)
 
     def event_stream():
-        if sources:
-            yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
+        llm_started = time.perf_counter()
+        try:
+            if sources:
+                yield f"data: {json.dumps({'type': 'sources', 'sources': sources}, ensure_ascii=False)}\n\n"
 
-        if refused:
-            yield f"data: {json.dumps({'type': 'token', 'content': REFUSAL_MESSAGE}, ensure_ascii=False)}\n\n"
+            if refused:
+                yield f"data: {json.dumps({'type': 'token', 'content': REFUSAL_MESSAGE}, ensure_ascii=False)}\n\n"
+                yield "data: [DONE]\n\n"
+                return
+
+            citation_filter = CitationStreamFilter(
+                {source["index"] for source in sources}
+            )
+
+            for token in answer(
+                question,
+                contexts,
+                stream=True,
+                history=history,
+            ):
+                cleaned = citation_filter.feed(token)
+                if cleaned:
+                    yield f"data: {json.dumps({'type': 'token', 'content': cleaned}, ensure_ascii=False)}\n\n"
+
+            tail = citation_filter.flush()
+            if tail:
+                yield f"data: {json.dumps({'type': 'token', 'content': tail}, ensure_ascii=False)}\n\n"
+
             yield "data: [DONE]\n\n"
-            return
-
-        citation_filter = CitationStreamFilter(
-            {source["index"] for source in sources}
-        )
-
-        for token in answer(
-            question,
-            contexts,
-            stream=True,
-            history=history,
-        ):
-            cleaned = citation_filter.feed(token)
-            if cleaned:
-                yield f"data: {json.dumps({'type': 'token', 'content': cleaned}, ensure_ascii=False)}\n\n"
-
-        tail = citation_filter.flush()
-        if tail:
-            yield f"data: {json.dumps({'type': 'token', 'content': tail}, ensure_ascii=False)}\n\n"
-
-        yield "data: [DONE]\n\n"
+        finally:
+            logger.info(
+                "chat stream done llm_ms=%.1f",
+                (time.perf_counter() - llm_started) * 1000,
+            )
 
     return StreamingResponse(
         event_stream(),

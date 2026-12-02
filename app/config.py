@@ -44,3 +44,14 @@ MAX_DOC_CHARS = int(os.getenv("MAX_DOC_CHARS", "500000"))
 # 上游模型调用超时与重试
 API_TIMEOUT_SECONDS = float(os.getenv("API_TIMEOUT_SECONDS", "60"))
 API_MAX_RETRIES = int(os.getenv("API_MAX_RETRIES", "2"))
+
+# 检索后重排：默认关闭。A/B 显示 MRR 略升，但答案正确率下降。
+RERANK_ENABLED = os.getenv("RERANK_ENABLED", "false").lower() == "true"
+RERANK_MODEL = os.getenv("RERANK_MODEL", "gte-rerank-v2")
+RERANK_ENDPOINT = os.getenv(
+    "RERANK_ENDPOINT",
+    "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank",
+)
+# 只重排已召回的 top-k，避免 rerank 把答案挤出候选集
+RERANK_CANDIDATES = int(os.getenv("RERANK_CANDIDATES", "5"))
+RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "15"))

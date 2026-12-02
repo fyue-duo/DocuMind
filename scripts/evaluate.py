@@ -1,4 +1,4 @@
-"""检索评测：Recall@k、MRR、top-1 距离分布与拒答阈值扫描。
+"""检索评测：Recall@k、MRR、最佳距离（min）分布与拒答阈值扫描。
 
 用法：
     python scripts/evaluate.py
@@ -18,9 +18,15 @@ sys.path.insert(0, str(ROOT))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from app.config import REFUSAL_DISTANCE, RETRIEVAL_MODE  # noqa: E402
+from app.config import (  # noqa: E402
+    REFUSAL_DISTANCE,
+    RERANK_CANDIDATES,
+    RERANK_ENABLED,
+    RETRIEVAL_MODE,
+)
 from app.rag.eval_metrics import recall_at_k, reciprocal_rank  # noqa: E402
 from app.rag.hybrid import hybrid_retrieve  # noqa: E402
+from app.rag.rerank import rerank_contexts  # noqa: E402
 from app.rag.retriever import retrieve  # noqa: E402
 
 DEFAULT_FILE = ROOT / "data/eval/questions.jsonl"
@@ -54,16 +60,26 @@ def distance_stats(values):
     }
 
 
-def evaluate(rows, k: int, mode: str = "vector"):
+def evaluate(rows, k: int, mode: str = "vector", use_rerank: bool = False):
     results = []
+    candidate_k = RERANK_CANDIDATES if use_rerank else k
 
     for row in rows:
         if mode == "hybrid":
-            contexts = hybrid_retrieve(row["question"], top_k=k)
+            contexts = hybrid_retrieve(row["question"], top_k=candidate_k)
         else:
-            contexts = retrieve(row["question"], top_k=k)
+            contexts = retrieve(row["question"], top_k=candidate_k)
+
+        if use_rerank:
+            contexts = rerank_contexts(row["question"], contexts, top_k=k)
         retrieved_ids = [context["id"] for context in contexts]
-        distance = contexts[0]["distance"] if contexts else None
+        distances = [
+            context["distance"]
+            for context in contexts
+            if context.get("distance") is not None
+        ]
+        # 与 should_refuse 保持一致：看检索结果里的最小距离
+        distance = min(distances) if distances else None
         gold = row.get("gold_chunk_ids", [])
         hit = recall_at_k(retrieved_ids, gold, k)
 
@@ -72,7 +88,7 @@ def evaluate(rows, k: int, mode: str = "vector"):
             "type": row.get("type", "answerable"),
             "gold": gold,
             "retrieved": retrieved_ids,
-            "top1_distance": distance,
+            "best_distance": distance,
             "hit": hit,
             "rr": reciprocal_rank(retrieved_ids, gold),
         })
@@ -89,14 +105,14 @@ def evaluate(rows, k: int, mode: str = "vector"):
     )
 
     answerable_distances = [
-        item["top1_distance"]
+        item["best_distance"]
         for item in answerable
-        if item["top1_distance"] is not None
+        if item["best_distance"] is not None
     ]
     unanswerable_distances = [
-        item["top1_distance"]
+        item["best_distance"]
         for item in unanswerable
-        if item["top1_distance"] is not None
+        if item["best_distance"] is not None
     ]
 
     return {
@@ -119,19 +135,19 @@ def sweep(report, thresholds):
     for threshold in thresholds:
         refused_answerable = [
             item for item in answerable
-            if item["top1_distance"] is None
-            or item["top1_distance"] > threshold
+            if item["best_distance"] is None
+            or item["best_distance"] > threshold
         ]
         refused_unanswerable = [
             item for item in unanswerable
-            if item["top1_distance"] is None
-            or item["top1_distance"] > threshold
+            if item["best_distance"] is None
+            or item["best_distance"] > threshold
         ]
         selective_hits = [
             item for item in answerable
             if item["hit"]
-            and item["top1_distance"] is not None
-            and item["top1_distance"] <= threshold
+            and item["best_distance"] is not None
+            and item["best_distance"] <= threshold
         ]
 
         rows.append({
@@ -157,7 +173,7 @@ def format_percent(value):
     return "-" if value is None else f"{value:.1%}"
 
 
-def print_report(path, k, report, thresholds, mode):
+def print_report(path, k, report, thresholds, mode, use_rerank):
     answerable = report["answerable"]
     unanswerable = report["unanswerable"]
 
@@ -168,7 +184,10 @@ def print_report(path, k, report, thresholds, mode):
     )
     print()
 
-    print(f"== 检索（answerable, k={k}, mode={mode}）==")
+    print(
+        f"== 检索（answerable, k={k}, mode={mode}, "
+        f"rerank={use_rerank}）=="
+    )
     print(f"Recall@{k}：{report['recall']:.2%} ({report['hits']}/{len(answerable)})")
     print(f"MRR：{report['mrr']:.3f}")
 
@@ -181,7 +200,7 @@ def print_report(path, k, report, thresholds, mode):
             print(f"    gold:      {item['gold']}")
     print()
 
-    print("== top-1 距离 ==")
+    print("== 最佳距离（min） ==")
     print(f"answerable   : {distance_stats(report['answerable_distances'])}")
     print(f"unanswerable : {distance_stats(report['unanswerable_distances'])}")
     print()
@@ -213,6 +232,8 @@ def main():
         choices=["vector", "hybrid"],
         default=RETRIEVAL_MODE,
     )
+    parser.add_argument("--no-rerank", action="store_true")
+    parser.add_argument("--rerank", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -220,16 +241,25 @@ def main():
     if args.limit:
         rows = rows[: args.limit]
 
-    report = evaluate(rows, args.k, args.mode)
+    use_rerank = (RERANK_ENABLED or args.rerank) and not args.no_rerank
+    report = evaluate(rows, args.k, args.mode, use_rerank)
     thresholds = sweep(report, DEFAULT_THRESHOLDS)
 
-    print_report(args.file, args.k, report, thresholds, args.mode)
+    print_report(
+        args.file,
+        args.k,
+        report,
+        thresholds,
+        args.mode,
+        use_rerank,
+    )
 
     if args.json_out:
         payload = {
             "config": {
                 "k": args.k,
                 "mode": args.mode,
+                "rerank": use_rerank,
                 "refusal_distance": REFUSAL_DISTANCE,
             },
             "dataset": {

@@ -25,6 +25,8 @@ from app.config import (
     API_TOKEN,
     RATE_LIMIT_PER_MINUTE,
     REFUSAL_DISTANCE,
+    RERANK_CANDIDATES,
+    RERANK_ENABLED,
     RETRIEVAL_MODE,
 )
 from app.rag import hybrid, store
@@ -33,6 +35,7 @@ from app.rag.citations import CitationStreamFilter, assign_citations
 from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
 from app.rag.policy import REFUSAL_MESSAGE, should_refuse
+from app.rag.rerank import rerank_contexts
 from app.rag.retriever import retrieve
 from app.rag.rewrite import rewrite_query
 
@@ -233,10 +236,15 @@ def chat(
         rewrite_query(question, history) if history else question
     )[:MAX_QUESTION_CHARS]
 
+    candidate_k = RERANK_CANDIDATES if RERANK_ENABLED else 5
+
     if RETRIEVAL_MODE == "hybrid":
-        contexts = hybrid.hybrid_retrieve(search_query, top_k=5)
+        contexts = hybrid.hybrid_retrieve(search_query, top_k=candidate_k)
     else:
-        contexts = retrieve(search_query, top_k=5)
+        contexts = retrieve(search_query, top_k=candidate_k)
+
+    if RERANK_ENABLED:
+        contexts = rerank_contexts(search_query, contexts, top_k=5)
 
     refused = should_refuse(contexts, REFUSAL_DISTANCE)
 

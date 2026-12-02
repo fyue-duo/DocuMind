@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from openai import OpenAI
 
+from app import usage
 from app.config import (
     API_MAX_RETRIES,
     API_TIMEOUT_SECONDS,
@@ -108,6 +109,12 @@ def judge_answer(question, gold_answer, model_answer, contexts):
         temperature=0,
         response_format={"type": "json_object"},
     )
+
+    if getattr(response, "usage", None):
+        usage.record_chat(
+            getattr(response.usage, "prompt_tokens", 0),
+            getattr(response.usage, "completion_tokens", 0),
+        )
 
     return parse_judge_output(
         response.choices[0].message.content or ""

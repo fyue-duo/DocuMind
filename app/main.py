@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import jobs
+from app import jobs, usage
 from app.config import (
     ALLOWED_ORIGINS,
     API_TOKEN,
@@ -63,6 +63,8 @@ for _stale in PENDING_DIR.glob("*"):
         _stale.unlink()
     except OSError:
         pass
+
+jobs.fail_stale()
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_QUESTION_CHARS = 2000
@@ -135,6 +137,11 @@ class ChatRequest(BaseModel):
 @app.get("/api/health")
 def health():
     return {"ok": True, "chunks": store.count()}
+
+
+@app.get("/api/stats")
+def stats(_token: None = Depends(require_token)):
+    return usage.snapshot()
 
 
 @app.get("/api/documents")

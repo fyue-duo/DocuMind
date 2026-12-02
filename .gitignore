@@ -4,6 +4,7 @@ __pycache__/
 .env
 data/chroma/
 data/pending/
+data/jobs.db
 data/docs/*
 !data/docs/.gitkeep
 !data/docs/redbean-guide.md

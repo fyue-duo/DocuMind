@@ -4,6 +4,7 @@ import logging
 
 import httpx
 
+from app import usage
 from app.config import (
     DASHSCOPE_API_KEY,
     RERANK_ENDPOINT,
@@ -45,7 +46,11 @@ def rerank_contexts(question: str, contexts, top_k: int = 5):
             timeout=RERANK_TIMEOUT_SECONDS,
         )
         response.raise_for_status()
-        results = response.json()["output"]["results"]
+        data = response.json()
+        usage.record_rerank(
+            data.get("usage", {}).get("total_tokens", 0)
+        )
+        results = data["output"]["results"]
 
         ranked = sorted(
             results,

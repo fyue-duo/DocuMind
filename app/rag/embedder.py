@@ -2,6 +2,7 @@ from functools import lru_cache
 
 from openai import OpenAI
 
+from app import usage
 from app.config import (
     API_MAX_RETRIES,
     API_TIMEOUT_SECONDS,
@@ -37,6 +38,10 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             model=EMBED_MODEL,
             input=batch,
         )
+        if getattr(resp, "usage", None):
+            usage.record_embedding(
+                getattr(resp.usage, "total_tokens", 0)
+            )
         data = sorted(resp.data, key=lambda item: item.index)
         vectors.extend([item.embedding for item in data])
 

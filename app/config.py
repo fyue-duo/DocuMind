@@ -55,3 +55,17 @@ RERANK_ENDPOINT = os.getenv(
 # 只重排已召回的 top-k，避免 rerank 把答案挤出候选集
 RERANK_CANDIDATES = int(os.getenv("RERANK_CANDIDATES", "5"))
 RERANK_TIMEOUT_SECONDS = float(os.getenv("RERANK_TIMEOUT_SECONDS", "15"))
+
+# 入库任务持久化
+JOBS_DB = os.getenv("JOBS_DB", "data/jobs.db")
+
+# 流式请求尽量带上 usage（部分兼容接口不支持，会自动降级）
+STREAM_INCLUDE_USAGE = (
+    os.getenv("STREAM_INCLUDE_USAGE", "true").lower() == "true"
+)
+
+# 成本单价（每百万 token，元）；默认 0 表示只统计 token，不算钱
+PRICE_INPUT_PER_M = float(os.getenv("PRICE_INPUT_PER_M", "0"))
+PRICE_OUTPUT_PER_M = float(os.getenv("PRICE_OUTPUT_PER_M", "0"))
+PRICE_EMBED_PER_M = float(os.getenv("PRICE_EMBED_PER_M", "0"))
+PRICE_RERANK_PER_M = float(os.getenv("PRICE_RERANK_PER_M", "0"))

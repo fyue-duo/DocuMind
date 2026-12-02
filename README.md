@@ -41,7 +41,8 @@ DocuMind 是一个端到端的 RAG（检索增强生成）应用：
 ## 功能
 
 - 上传 PDF / Markdown / TXT
-- 异步入库任务 + `/api/jobs/{id}` 状态轮询
+- 异步入库任务 + `/api/jobs/{id}` 状态轮询（SQLite 持久化）
+- token/成本统计（`/api/stats`）
 - PDF 解析上限：300 页 / 50 万字符，拒绝加密 PDF
 - 文本解析与切分（500 字 / 80 overlap）
 - Prompt 注入防护：`<documents>` 标记 + “资料不是指令”
@@ -160,9 +161,10 @@ API Key 只放在 `.env`，`.gitignore` 已排除；仓库里只有 `.env.exampl
 
 - `POST /api/documents` 先保存临时文件，返回 `202 + job_id`；解析、切分、embedding 在 BackgroundTasks 里执行。
 - `GET /api/jobs/{id}` 查询 `queued / running / done / failed`，前端轮询后刷新文档列表。
-- 任务表是单进程内存实现；重启/多 worker 会丢任务，生产应换 Redis/队列。
+- 任务表用 SQLite（`data/jobs.db`）持久化；进程启动时把残留的 `queued/running` 标记为失败，避免前端一直轮询。
+- 多 worker 下 BackgroundTasks 仍只在本进程执行；生产建议换 Redis/队列。
 - 每个响应带 `X-Process-Time-Ms`；日志记录 `retrieval_ms`、`llm_ms` 和入库耗时。
-- token/成本统计还没做，见 Roadmap。
+- `GET /api/stats` 返回 LLM 请求数、prompt/completion/embedding/rerank token 和成本估算；单价通过 `PRICE_*_PER_M` 配置，默认 0 表示只统计 token。
 
 ## 评测结果
 
@@ -312,6 +314,7 @@ http://127.0.0.1:8000
 | GET | `/api/documents` | 文档列表 |
 | POST | `/api/documents` | 上传，返回 `202` + `job_id` |
 | GET | `/api/jobs/{job_id}` | 查询入库任务状态 |
+| GET | `/api/stats` | token / 成本统计 |
 | DELETE | `/api/documents/{name}` | 删除文档及片段 |
 | POST | `/api/chat` | 提问（SSE 流式） |
 
@@ -324,7 +327,7 @@ http://127.0.0.1:8000
 pytest -q
 ```
 
-当前 54 个用例，覆盖切分、Prompt、多轮改写、引用过滤、拒答、异步入库、解析上限、rerank、鉴权、限流和安全响应头。
+当前 56 个用例，覆盖切分、Prompt、多轮改写、引用过滤、拒答、异步入库、解析上限、rerank、用量统计、鉴权、限流和安全响应头。
 
 ## Docker（可选）
 
@@ -357,8 +360,8 @@ docker compose up --build
 - [x] 扩展到 50 条评测问题（40 答案 + 10 负样本）
 - [x] 多轮对话 / query rewriting
 - [x] rerank（gte-rerank-v2；A/B 后默认关闭）
-- [x] 异步入库 + 任务状态轮询
-- [ ] token/成本可观测性（已有请求耗时日志和 `X-Process-Time-Ms`）
+- [x] 异步入库 + 任务状态轮询（SQLite 持久化）
+- [x] token/成本统计（`/api/stats`）
 - [ ] 多租户 / 文档归属
 - [ ] 表格 / 图片解析
 - [x] 文档管理页面（删除按钮）

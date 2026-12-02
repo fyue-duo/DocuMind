@@ -1,55 +1,133 @@
-"""轻量入库任务表：单进程内存实现，够 demo 和单机部署使用。"""
+"""SQLite 入库任务表：单机持久化，重启后任务状态还在。"""
 
+import sqlite3
 import threading
 import time
 import uuid
-from collections import OrderedDict
+from pathlib import Path
 
+from app.config import JOBS_DB
+
+DB_PATH = JOBS_DB
 MAX_JOBS = 100
 
-_jobs = OrderedDict()
 _lock = threading.Lock()
 
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    status TEXT NOT NULL,
+    chunks INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+)
+"""
 
-def _prune():
-    while len(_jobs) > MAX_JOBS:
-        _jobs.popitem(last=False)
+
+def _connect():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    conn.row_factory = sqlite3.Row
+    conn.execute(_SCHEMA)
+    conn.commit()
+    return conn
+
+
+def _row_to_dict(row):
+    return dict(row) if row else None
 
 
 def create(filename: str) -> dict:
     job_id = uuid.uuid4().hex
     now = time.time()
-    job = {
-        "job_id": job_id,
-        "filename": filename,
-        "status": "queued",
-        "chunks": 0,
-        "error": "",
-        "created_at": now,
-        "updated_at": now,
-    }
+
     with _lock:
-        _jobs[job_id] = job
-        _prune()
-        return dict(job)
+        conn = _connect()
+        try:
+            conn.execute(
+                "INSERT INTO jobs "
+                "(job_id, filename, status, chunks, error, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job_id, filename, "queued", 0, "", now, now),
+            )
+            conn.execute(
+                "DELETE FROM jobs WHERE job_id IN ("
+                "SELECT job_id FROM jobs ORDER BY created_at DESC "
+                "LIMIT -1 OFFSET ?)",
+                (MAX_JOBS,),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+            return _row_to_dict(row)
+        finally:
+            conn.close()
 
 
 def update(job_id: str, **fields):
+    allowed = {"status", "chunks", "error"}
+    values = {
+        key: value for key, value in fields.items()
+        if key in allowed
+    }
+    values["updated_at"] = time.time()
+
+    assignments = ", ".join(f"{key} = ?" for key in values)
+    params = list(values.values()) + [job_id]
+
     with _lock:
-        job = _jobs.get(job_id)
-        if job is None:
-            return None
-        job.update(fields)
-        job["updated_at"] = time.time()
-        return dict(job)
+        conn = _connect()
+        try:
+            conn.execute(
+                f"UPDATE jobs SET {assignments} WHERE job_id = ?",
+                params,
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+            return _row_to_dict(row)
+        finally:
+            conn.close()
 
 
 def get(job_id: str):
     with _lock:
-        job = _jobs.get(job_id)
-        return dict(job) if job else None
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+            return _row_to_dict(row)
+        finally:
+            conn.close()
+
+
+def fail_stale():
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE jobs SET status = ?, error = ?, updated_at = ? "
+                "WHERE status IN ('queued', 'running')",
+                ("failed", "服务重启，任务中断", time.time()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def reset():
     with _lock:
-        _jobs.clear()
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM jobs")
+            conn.commit()
+        finally:
+            conn.close()

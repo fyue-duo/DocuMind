@@ -10,6 +10,7 @@ def upload_env(tmp_path, monkeypatch):
     pending = tmp_path / "pending"
     pending.mkdir()
     monkeypatch.setattr(main, "PENDING_DIR", pending)
+    monkeypatch.setattr(main.jobs, "DB_PATH", str(tmp_path / "jobs.db"))
     main.jobs.reset()
     monkeypatch.setattr(
         main,
@@ -98,6 +99,9 @@ def test_embedding_failure_keeps_old_data(upload_env, monkeypatch):
     assert not list(pending.glob("*"))
 
 
-def test_unknown_job_returns_404():
+def test_unknown_job_returns_404(tmp_path, monkeypatch):
+    monkeypatch.setattr(main.jobs, "DB_PATH", str(tmp_path / "jobs.db"))
+    main.jobs.reset()
+
     client = TestClient(main.app)
     assert client.get("/api/jobs/does-not-exist").status_code == 404

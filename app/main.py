@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import time
 import uuid
@@ -33,6 +34,8 @@ from app.rag.embedder import embed_texts
 from app.rag.ingest import build_chunks
 from app.rag.policy import REFUSAL_MESSAGE, should_refuse
 from app.rag.retriever import retrieve
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="DocuMind")
 
@@ -150,7 +153,20 @@ def upload_document(
 
         # 先解析、切分、embedding，全部成功后再动向量库；
         # 中途失败时旧索引保持不变。
-        ids, texts, metas = build_chunks(tmp_path, source=filename)
+        try:
+            ids, texts, metas = build_chunks(
+                tmp_path,
+                source=filename,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except Exception as exc:
+            logger.warning("文档解析失败 %s: %s", filename, exc)
+            raise HTTPException(
+                400,
+                "文档解析失败，请检查文件格式",
+            ) from exc
+
         if not texts:
             raise HTTPException(400, "没有从文档中解析到文本")
 

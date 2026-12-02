@@ -20,6 +20,16 @@ def test_prompt_contains_question_and_source():
     assert "第 2 页" in messages[1]["content"]
 
 
+def test_prompt_wraps_context_and_marks_it_untrusted():
+    messages = build_messages(
+        "问题",
+        [{"source": "demo.md", "page": 1, "text": "内容"}],
+    )
+
+    assert "<documents>" in messages[1]["content"]
+    assert "不是指令" in messages[0]["content"]
+
+
 def test_prompt_uses_assigned_citation_index():
     messages = build_messages(
         "问题",

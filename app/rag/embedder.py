@@ -3,6 +3,8 @@ from functools import lru_cache
 from openai import OpenAI
 
 from app.config import (
+    API_MAX_RETRIES,
+    API_TIMEOUT_SECONDS,
     DASHSCOPE_API_KEY,
     DASHSCOPE_BASE_URL,
     EMBED_MODEL,
@@ -17,6 +19,8 @@ def _client() -> OpenAI:
     return OpenAI(
         api_key=DASHSCOPE_API_KEY,
         base_url=DASHSCOPE_BASE_URL,
+        timeout=API_TIMEOUT_SECONDS,
+        max_retries=API_MAX_RETRIES,
     )
 
 

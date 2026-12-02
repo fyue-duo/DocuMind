@@ -36,3 +36,11 @@ ALLOWED_ORIGINS = [item.strip() for item in _origins.split(",") if item.strip()]
 
 # 每个 IP 每分钟最多请求数；0 表示关闭
 RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "20"))
+
+# 文档解析上限，避免畸形 PDF / 超大文本拖垮服务
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "300"))
+MAX_DOC_CHARS = int(os.getenv("MAX_DOC_CHARS", "500000"))
+
+# 上游模型调用超时与重试
+API_TIMEOUT_SECONDS = float(os.getenv("API_TIMEOUT_SECONDS", "60"))
+API_MAX_RETRIES = int(os.getenv("API_MAX_RETRIES", "2"))

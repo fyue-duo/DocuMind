@@ -340,6 +340,7 @@ docker compose up --build
 - [x] 答案正确率 / 引用准确率评测（LLM judge）
 - [x] 引用编号白名单 + 流式过滤（清理 `[0]` 等越界引用）
 - [x] 混合检索（向量 + BM25，加权 RRF）
+- [x] PDF 解析上限、`<documents>` 提示注入防护、上游超时/重试
 - [ ] rerank（bge / gte-rerank）
 - [ ] 扩展到 50+ 条评测问题
 - [ ] 文档管理页面（删除按钮）

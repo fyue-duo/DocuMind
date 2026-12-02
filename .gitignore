@@ -9,7 +9,5 @@ data/docs/*
 data/eval/*
 !data/eval/.gitkeep
 !data/eval/questions.jsonl
-!data/eval/candidates.jsonl
-!data/eval/candidates-review.md
 .pytest_cache/
 *.log
